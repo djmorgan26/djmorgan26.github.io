@@ -156,7 +156,7 @@ URFMP: A fleet-management platform for industrial robots from heterogeneous vend
 
 ## Projects page: This site, including Ask David
 
-This site, including Ask David: The blog you are reading, plus the Ask David chatbot in the corner: a Cloudflare Worker grounded in my resume and writing, with rate limiting and a graceful fallback when the daily quota runs out. Try the widget; that is the demo. Built with Jekyll · Cloudflare Workers AI.
+This site, including Ask David: The blog you are reading, plus the Ask David assistant in the corner. Type or talk to it: speech recognition and speech run in your browser, and a Cloudflare Worker answers from my resume and writing, checks each sentence against them, and stops at the free limits. Built with WebGPU speech models · Cloudflare Workers AI · Jekyll.
 
 ## Projects page: fantasy-football-assistant
 

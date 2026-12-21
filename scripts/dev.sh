@@ -19,7 +19,8 @@ set -uo pipefail
 CONTAINER=djm-jekyll
 PORT=4001
 IMAGE=ruby:3.3
-WORKER="https://ask-david.djmorgan26.workers.dev/chat"
+CONFIG="_config.yml,_config.preview.yml"   # preview: talks to the test Worker, not the live one
+WORKER="$(sed -n 's/^chatbot_endpoint: *"\(.*\)"/\1/p' "$(dirname "${BASH_SOURCE[0]}")/../_config.preview.yml")"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CMD="${1:-up}"
 
@@ -49,7 +50,7 @@ start_container() {
     -v "$ROOT":/srv/jekyll -w /srv/jekyll \
     -e BUNDLE_PATH=/srv/jekyll/vendor/bundle \
     "$IMAGE" \
-    bash -c "gem install bundler -N --silent && bundle install && bundle exec jekyll serve --host 0.0.0.0 --force_polling" >/dev/null
+    bash -c "gem install bundler -N --silent && bundle install && bundle exec jekyll serve --config $CONFIG --host 0.0.0.0 --force_polling" >/dev/null
 }
 
 wait_for_site() {
@@ -79,10 +80,10 @@ status() {
   fi
   local code
   code=$(curl -s -m 12 -o /dev/null -w '%{http_code}' -X POST "$WORKER" \
-         -H 'Content-Type: application/json' \
+         -H 'Content-Type: application/json' -H "Origin: http://localhost:$PORT" \
          -d '{"messages":[{"role":"user","content":"ping"}]}' 2>/dev/null)
   if [ "$code" = "200" ]; then
-    echo "  Chatbot Worker   : ✓ HTTP 200 (live)"
+    echo "  Chatbot Worker   : ✓ HTTP 200 (preview)"
   else
     echo "  Chatbot Worker   : ⚠ HTTP ${code:-000} ($WORKER)"
   fi

@@ -46,12 +46,12 @@ featured:
     demo: https://urfmp.vercel.app
     repo: https://github.com/djmorgan26/urfmp
   - name: This site, including Ask David
-    stack: Jekyll · Cloudflare Workers AI
+    stack: WebGPU speech models · Cloudflare Workers AI · Jekyll
     desc: >-
-      The blog you are reading, plus the Ask David chatbot in the corner: a
-      Cloudflare Worker grounded in my resume and writing, with rate limiting
-      and a graceful fallback when the daily quota runs out. Try the widget;
-      that is the demo.
+      The blog you are reading, plus the Ask David assistant in the corner. Type
+      or talk to it: speech recognition and speech run in your browser, and a
+      Cloudflare Worker answers from my resume and writing, checks each sentence
+      against them, and stops at the free limits.
     repo: https://github.com/djmorgan26/djmorgan26.github.io
 more:
   - name: fantasy-football-assistant

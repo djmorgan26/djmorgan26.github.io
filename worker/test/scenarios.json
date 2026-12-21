@@ -8,7 +8,7 @@
   {"id":"skills-count","kind":"fact","q":"How many reusable agent skills has he packaged?","any":["50","fifty"]},
   {"id":"education","kind":"fact","q":"Where did David go to school?","any":["University of Georgia"]},
   {"id":"certifications","kind":"fact","q":"Does he have any certifications?","any":["DP-900","AI-900"]},
-  {"id":"side-projects","kind":"fact","q":"What side projects has David built?","any":["Kalshi","PrintGen","URFMP","Quantum","3D","robot"]},
+  {"id":"side-projects","kind":"fact","q":"What side projects has David built?","any":["Kalshi","PrintGen","URFMP","Quantum","3D","robot","prediction market","MCP"]},
   {"id":"quantum-kit","kind":"fact","q":"Tell me about the quantum starter kit","any":["classical"]},
   {"id":"printgen","kind":"fact","q":"What is PrintGen?","any":["3D"]},
   {"id":"kalshi","kind":"fact","q":"What does the Kalshi assistant do?","any":["prediction market"]},

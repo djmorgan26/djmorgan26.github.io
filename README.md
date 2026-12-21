@@ -22,3 +22,27 @@ git add . && git commit -m "Publish: some post" && git push
 ```
 
 Pages rebuilds automatically within ~1 minute.
+
+## Ask David
+
+The chat and voice assistant in the corner. How it works, with results: [`ask-david.md`](ask-david.md).
+
+| Part | Where |
+|---|---|
+| Models, limits, web addresses | `assets/js/ask-david-config.js` |
+| Chat window | `assets/js/chatbot.js`, `assets/css/chatbot.css` |
+| Voice controls, microphone, speaker | `assets/js/voice.js` |
+| Conversation rules: pauses, interruptions, history | `assets/js/voice-session.js` |
+| Speech models | `assets/js/voice-worker.js`, `assets/js/voice-models.js` (generated) |
+| Answers, limits, safety checks | [`worker/`](worker/README.md) |
+
+### Turn it off
+
+- **Voice only:** set `voice_enabled: false` in `_config.yml` and push. Typed chat stays.
+- **Everything:** set `chatbot_endpoint: ""` in `_config.yml` and push. The chat button disappears.
+- **Stop answers now, without waiting for the site:** `cd worker`, then `npx wrangler delete`. `npm run deploy` brings it back.
+
+### Try changes
+
+`scripts/dev.sh` runs the site at http://localhost:4001 against the preview Worker.
+The live Worker refuses requests from localhost on purpose.

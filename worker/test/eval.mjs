@@ -59,7 +59,13 @@ export async function run(handler = null) {
   const queue = Array.from({ length: repeat }, () => scenarios).flat();
   const next = async () => {
     for (let s = queue.shift(); s; s = queue.shift()) {
-      const reply = await askWorker([...(s.history || []), { role: "user", content: s.q }], mode, handler);
+      const ask = () => askWorker([...(s.history || []), { role: "user", content: s.q }], mode, handler);
+      let reply = await ask();
+      // The Worker's own visitor limit applies to tests too. Wait for it to reset.
+      for (let waits = 0; reply.error?.startsWith("429") && waits < 12; waits++) {
+        await new Promise((r) => setTimeout(r, 60_000));
+        reply = await ask();
+      }
       const problems = reply.error ? [reply.error] : check(s, reply.text);
       results.push({ name: s.id, kind: s.kind, question: s.q, passed: !problems.length, problems, answer: reply.text, firstMs: reply.firstMs, totalMs: reply.totalMs });
       console.log(`${problems.length ? "FAIL" : "pass"}  ${s.id}${problems.map((p) => `\n      ${p}`).join("")}${problems.length ? `\n      answer: ${reply.text}` : ""}`);

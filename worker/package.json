@@ -2,17 +2,20 @@
   "name": "ask-david-worker",
   "private": true,
   "version": "1.0.0",
-  "description": "Cloudflare Worker powering the 'Ask David' chatbot on djmorgan26.github.io",
+  "description": "Cloudflare Worker behind the 'Ask David' chat and voice assistant on djmorgan26.github.io",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --env preview",
     "build:context": "node scripts/build-context.mjs",
-    "predeploy": "node scripts/build-context.mjs",
-    "deploy": "wrangler deploy",
+    "predeploy": "npm test && node scripts/build-context.mjs",
+    "deploy": "wrangler deploy --env=\"\"",
+    "predeploy:preview": "node scripts/build-context.mjs",
+    "deploy:preview": "wrangler deploy --env preview",
     "tail": "wrangler tail",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
     "eval": "node test/eval.mjs"
   },
   "devDependencies": {
-    "wrangler": "^4.0.0"
-  }
+    "wrangler": "^4.176.2"
+  },
+  "type": "module"
 }

@@ -2,20 +2,37 @@ name = "ask-david"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
 workers_dev = true
+preview_urls = false
 
-# Cloudflare Workers AI — free built-in model, no third-party key.
+# Models, limits and URLs live in ../assets/js/ask-david-config.js.
+# The optional backup key is a secret, never stored here:
+#   npx wrangler secret put GROQ_API_KEY
+
+# Cloudflare Workers AI: free daily allowance, no key.
 [ai]
 binding = "AI"
 
-# Free fallback provider (Groq, free tier). Used only when Cloudflare errors or
-# its shared daily neuron quota is exhausted (error 4006), so the bot stays up.
-# The API key is a secret: `npx wrangler secret put GROQ_API_KEY` (NOT stored
-# here). If the secret is unset, the Worker runs CF-only, exactly as before.
-[vars]
-GROQ_MODEL = "llama-3.3-70b-versatile"
+# Counts usage so the free allowances are never exceeded.
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "UsageLimiter"
 
-# KV namespace used for per-IP rate limiting.
-# `id` is filled in after `wrangler kv namespace create RL`.
-[[kv_namespaces]]
-binding = "RL"
-id = "453d794cc3c64bafb32071b37a2d6ecb"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UsageLimiter"]
+
+# A separate copy for testing (npm run deploy:preview). Accepts localhost pages.
+[env.preview]
+name = "ask-david-preview"
+vars = { ALLOW_LOCALHOST = "true" }
+
+[env.preview.ai]
+binding = "AI"
+
+[[env.preview.durable_objects.bindings]]
+name = "LIMITER"
+class_name = "UsageLimiter"
+
+[[env.preview.migrations]]
+tag = "v1"
+new_sqlite_classes = ["UsageLimiter"]

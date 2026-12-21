@@ -1,23 +1,26 @@
 #!/usr/bin/env node
 /**
- * Build the Worker's knowledge from the site sources, so "Ask David" always
- * matches what is published and nothing is hand-maintained.
+ * Build the Worker's knowledge from the approved site content, so "Ask David"
+ * matches what is published and nothing is hand-maintained. The approved list
+ * is APPROVED_CONTENT in assets/js/ask-david-config.js.
  *
- * Emits worker/src/context.js with two exports:
- *  - WRITING_INDEX: every published post, NEWEST FIRST, with its date, url and
- *    one-line summary (front-matter `description`, else `excerpt`, else the
- *    opening paragraph). It goes into every prompt, so the bot always knows
- *    what David has written and which piece is newest.
- *  - SITE_CHUNKS: index.md, resume.md and every post split into small
- *    heading-sized sections. The Worker picks only the few sections relevant to
- *    the visitor's question (keyword retrieval) instead of sending the whole
- *    site with every message.
+ * Emits:
+ *  - worker/src/context.js, what the Worker reads:
+ *      FACTS          the resume, sent with every question
+ *      PROJECTS       every project and its one-line description
+ *      WRITING_INDEX  every post, newest first, with date, url and summary
+ *      SITE_CHUNKS    all approved text in heading-sized sections, for retrieval
+ *  - worker/approved-content.md, the same text for a person to review.
+ *
+ * If worker/.private-names.txt exists (one name per line, never committed), the
+ * build fails when any of those names appears in the content.
  *
  * Run before `wrangler deploy` (npm's predeploy script wires this up).
  */
-import { readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
-import { join, dirname, resolve } from "node:path";
+import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
+import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { APPROVED_CONTENT, SITE } from "../../assets/js/ask-david-config.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..", "..");
@@ -39,6 +42,7 @@ function splitFrontmatter(text) {
 }
 
 function clean(text) {
+  for (const phrase of APPROVED_CONTENT.excludedPhrases) text = text.split(phrase).join("");
   return text
     .replace(/\{%[^%]*%\}/g, "")
     .replace(/\{\{[^}]*\}\}/g, "")
@@ -117,17 +121,59 @@ function chunk(sourceLabel, url, text) {
   return chunks;
 }
 
+// Drop every excluded section: its heading and everything up to the next one.
+function withoutExcluded(text) {
+  let skipping = false;
+  return text
+    .split("\n")
+    .filter((line) => {
+      const h = line.match(/^#{1,4}\s+(.+)$/);
+      if (h) skipping = APPROVED_CONTENT.excludedHeadings.includes(h[1].trim());
+      return !skipping;
+    })
+    .join("\n");
+}
+
+// projects.md keeps its content in front matter. Read just the fields we need.
+function readProjects(text) {
+  const projects = [];
+  let folded = null;
+  for (const line of text.slice(3, text.indexOf("\n---", 3)).split("\n")) {
+    const start = line.match(/^  - name:\s*(.+)$/);
+    const field = line.match(/^    (\w+):\s*(.*)$/);
+    if (start) {
+      projects.push({ name: start[1].trim() });
+      folded = null;
+    } else if (field && projects.length) {
+      const p = projects[projects.length - 1];
+      folded = field[2].startsWith(">") ? field[1] : null;
+      p[field[1]] = folded ? "" : field[2].trim();
+    } else if (folded && line.trim()) {
+      const p = projects[projects.length - 1];
+      p[folded] = (p[folded] + " " + line.trim()).trim();
+    }
+  }
+  return projects.map((p) => ({ ...p, desc: clean(p.desc || ""), url: p.demo || p.repo || p.url }));
+}
+
 const chunks = [];
-for (const [path, url, label] of [
-  ["index.md", "/", "About page"],
-  ["resume.md", "/resume/", "Resume"],
-]) {
-  const { body } = splitFrontmatter(readFileSync(join(repoRoot, path), "utf8"));
-  chunks.push(...chunk(label, url, clean(body)));
+let facts = "";
+let projects = [];
+for (const { file, url, label } of APPROVED_CONTENT.pages) {
+  const source = readFileSync(join(repoRoot, file), "utf8");
+  if (file === "projects.md") {
+    projects = readProjects(source);
+    for (const p of projects)
+      chunks.push({ source: label, url, heading: p.name, text: `${p.name}: ${p.desc}${p.stack ? ` Built with ${p.stack}.` : ""}` });
+    continue;
+  }
+  const body = clean(withoutExcluded(splitFrontmatter(source).body));
+  if (file === "resume.md") facts = body.replace(/\*\*/g, "");
+  chunks.push(...chunk(label, url, body));
 }
 
 const posts = [];
-const postsDir = join(repoRoot, "_posts");
+const postsDir = join(repoRoot, APPROVED_CONTENT.posts);
 for (const f of readdirSync(postsDir)) {
   const m = f.match(/^(\d{4})-(\d{2})-(\d{2})-(.+)\.md$/);
   if (!m) continue;
@@ -146,14 +192,40 @@ const writingIndex = posts
   .map((p, i) => `${i + 1}. "${p.title}" (${p.date}) ${p.url}${i === 0 ? " [NEWEST]" : ""}\n   ${p.summary}`)
   .join("\n");
 
-const banner = `// Auto-generated by scripts/build-context.mjs. Do not edit by hand.\n// Source: index.md, resume.md, _posts/*.md\n`;
-const body =
-  `export const WRITING_INDEX = ${JSON.stringify(writingIndex)};\n` +
-  `export const SITE_CHUNKS = ${JSON.stringify(chunks)};\n`;
+const projectList = projects.map((p) => `- ${p.name} (${p.url}): ${p.desc}`).join("\n");
 
-mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, banner + body, "utf8");
+const privateNames = resolve(here, "..", ".private-names.txt");
+if (existsSync(privateNames)) {
+  const everything = JSON.stringify([facts, projectList, writingIndex, chunks]).toLowerCase();
+  const hits = readFileSync(privateNames, "utf8").split("\n").map((n) => n.trim()).filter(Boolean)
+    .filter((n) => everything.includes(n.toLowerCase()));
+  if (hits.length) {
+    console.error(`STOPPED: ${hits.length} private name(s) found in the approved content. Nothing was written.`);
+    process.exit(1);
+  }
+}
+
+writeFileSync(
+  out,
+  `// Auto-generated by scripts/build-context.mjs. Do not edit by hand.\n` +
+    `// Source: APPROVED_CONTENT in assets/js/ask-david-config.js\n` +
+    `export const FACTS = ${JSON.stringify(facts)};\n` +
+    `export const PROJECTS = ${JSON.stringify(projectList)};\n` +
+    `export const WRITING_INDEX = ${JSON.stringify(writingIndex)};\n` +
+    `export const SITE_CHUNKS = ${JSON.stringify(chunks)};\n`
+);
+writeFileSync(
+  resolve(here, "..", "approved-content.md"),
+  `# Everything Ask David is allowed to know\n\n` +
+    `Generated by \`npm run build:context\`. To change it, edit the site or APPROVED_CONTENT in\n` +
+    `\`assets/js/ask-david-config.js\`, then rebuild.\n\n` +
+    `Left out on purpose: ${APPROVED_CONTENT.excludedHeadings.map((h) => `the "${h}" section`).join(", ")}.\n\n` +
+    `Also allowed: David's public email, GitHub and LinkedIn addresses.\n\n` +
+    `## Published posts, in full\n\n` + posts.map((p) => `- ${p.title} (${p.date}): ${SITE.origin}${p.url}`).join("\n") + "\n\n" +
+    chunks.filter((c) => !c.source.startsWith("Post "))
+      .map((c) => `## ${c.source}${c.heading ? `: ${c.heading}` : ""}\n\n${c.text}`).join("\n\n") + "\n"
+);
 
 const total = chunks.reduce((n, c) => n + c.text.length, 0);
 console.log(`built ${out}`);
-console.log(`  ${posts.length} posts in the writing index, ${chunks.length} chunks, ${total} chars of site text`);
+console.log(`  ${posts.length} posts, ${projects.length} projects, ${chunks.length} sections, ${total} characters`);

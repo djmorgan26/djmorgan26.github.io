@@ -8,7 +8,7 @@
  * Limit: a false claim made only of ordinary words and names that are in the
  * approved text can still pass. The question scenarios in test/ measure that.
  */
-import { SITE } from "../../assets/js/ask-david-config.js";
+import { APPROVED_CONTENT, SITE } from "../../assets/js/ask-david-config.js";
 
 const EMAIL_BUTTON = `\n[[button:Email David|mailto:${SITE.contactEmail}]]`;
 
@@ -74,7 +74,8 @@ const topicWords = (text) =>
   words(text).map(plain).filter((w) => w.length > 3 && !COMMON.has(w) && !NUMBER_WORDS.includes(w)).map((w) => w.replace(/(ings?|ed|es|s)$/, ""));
 
 export class AnswerChecker {
-  constructor(approvedText) {
+  constructor(approved) {
+    const approvedText = APPROVED_CONTENT.otherWordings.reduce((t, [original, others]) => t.replaceAll(original, `${original} ${others}`), approved);
     this.names = new Set();
     for (const w of words(approvedText)) {
       const name = plain(w);

@@ -23,6 +23,12 @@ export const APPROVED_CONTENT = {
   // On the public site, but off limits for the assistant.
   excludedHeadings: ["What I'm looking for next"],
   excludedPhrases: [", and what I'm looking for next"],
+  // Other true ways to say what the site says. Each is accepted wherever its original appears.
+  otherWordings: [
+    ["M.S.", "MS Master of Science master's degree graduated GPA"],
+    ["B.B.A.", "BBA Bachelor of Business Administration bachelor's degree graduated GPA"],
+    ["University of Georgia", "UGA"],
+  ],
 };
 
 export const CHAT = {
@@ -34,6 +40,14 @@ export const CHAT = {
   temperature: 0.2,
   retrySlowAfterMs: 1200, // no words yet? ask once more and use the faster reply
   maxAnswerTokens: { text: 350, voice: 130 },
+  // Finds passages by meaning as well as by keyword. Passages are embedded when the
+  // Worker is built, and each question when it is asked, so both must use the same model.
+  search: {
+    model: "@cf/baai/bge-small-en-v1.5",
+    buildModel: "Xenova/bge-small-en-v1.5",
+    questionPrefix: "Represent this sentence for searching relevant passages: ",
+    timeoutMs: 500, // slower than this? use keywords alone
+  },
   excerptCharacters: 5000,
   backupExcerptCharacters: 3000,
 };

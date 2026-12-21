@@ -13,6 +13,7 @@
     "tail": "wrangler tail",
     "test": "node --test \"test/*.test.mjs\"",
     "eval": "node test/eval.mjs",
+    "eval:search": "node test/search-eval.mjs",
     "build:voice": "node scripts/build-voice-models.mjs",
     "test:browser": "node test/voice-browser.mjs"
   },

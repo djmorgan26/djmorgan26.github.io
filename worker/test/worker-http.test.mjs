@@ -29,13 +29,19 @@ function sse(frames, { onCancel, endless = false } = {}) {
 const cloudflare = (...pieces) => sse(pieces.map((response) => ({ response })));
 const openai = (...pieces) => sse(pieces.map((content) => ({ choices: [{ delta: { content } }] })));
 
-function makeEnv({ ai = () => cloudflare("David works at AT&T."), groqKey, localhost, limiterFails } = {}) {
+function makeEnv({ ai = () => cloudflare("David works at AT&T."), groqKey, localhost, limiterFails, search = async () => ({ data: [[]] }) } = {}) {
   const saved = new Map();
   const storage = { get: async (k) => structuredClone(saved.get(k)), put: async (k, v) => void saved.set(k, structuredClone(v)) };
   const limiter = new UsageLimiter({ storage });
   const calls = [];
   const env = {
-    AI: { run: async (model, options) => (calls.push({ model, options }), ai(model, options)) },
+    AI: {
+      run: async (model, options) => {
+        if (model === CHAT.search.model) return search(options);
+        calls.push({ model, options });
+        return ai(model, options);
+      },
+    },
     LIMITER: {
       idFromName: (n) => n,
       get: () => ({ fetch: (url, init) => (limiterFails ? Promise.reject(new Error("down")) : limiter.fetch(new Request(url, init))) }),
@@ -338,4 +344,37 @@ test("the prompt stays small enough for the free plans", () => {
 test("no secret is in any public file", () => {
   for (const file of ["../../assets/js/ask-david-config.js", "../../assets/js/chatbot.js", "../wrangler.toml", "../src/index.js"])
     assert.ok(!/gsk_\w{10}|sk-\w{10}|Bearer [A-Za-z0-9]{12}/.test(readFileSync(new URL(file, import.meta.url), "utf8")), file);
+});
+
+test("true answers in other words pass, and near misses don't", async () => {
+  const { AnswerChecker } = await import("../src/safety.js");
+  const { buildSources } = await import("../src/index.js");
+  const checker = new AnswerChecker(buildSources([{ role: "user", content: "Where did David go to school?" }], 5000));
+  for (const said of [
+    "David earned his Bachelor of Business Administration in Finance and Master of Science in Business Analytics from the University of Georgia.",
+    "David earned a BBA in Finance and an MS in Business Analytics from UGA's Terry College of Business.",
+    "He graduated in 2024 with a 3.85 GPA.",
+    "David received his Master's degree from the University of Georgia in 2024.",
+  ]) assert.equal(checker.problem(said), null, said);
+  for (const said of ["David graduated from the University of Georgia in 2021.", "David has an MBA from Harvard.", "He graduated with a 3.95 GPA."]) assert.ok(checker.problem(said), said);
+});
+
+test("sections are found by meaning when no words match", async () => {
+  const { retrieve } = await import("../src/index.js");
+  const { SITE_CHUNKS, CHUNK_VECTORS } = await import("../src/context.js");
+  const vectors = new Int8Array(Buffer.from(CHUNK_VECTORS, "base64"));
+  const size = vectors.length / SITE_CHUNKS.length;
+  const wanted = SITE_CHUNKS.length - 5;
+  assert.equal(retrieve("zzzz", 5000).length, 0);
+  assert.equal(retrieve("zzzz", 5000, [...vectors.slice(wanted * size, (wanted + 1) * size)])[0], SITE_CHUNKS[wanted]);
+});
+
+test("answers still work, by keyword, when meaning search fails or is slow", async () => {
+  for (const search of [async () => { throw new Error("down"); }, () => new Promise(() => {})]) {
+    const { env, calls } = makeEnv({ search });
+    const res = await worker.fetch(request(question("What is PrintGen?")), env);
+    assert.equal(res.status, 200);
+    await res.text();
+    assert.match(calls[0].options.messages[0].content, /PrintGen/);
+  }
 });

@@ -6,14 +6,14 @@
  *   1. origin, size and shape checks
  *   2. usage limits (usage-limiter.js), so the free plans are never exceeded
  *   3. fixed replies for private or manipulative questions (safety.js)
- *   4. keyword search over the approved site content (context.js)
+ *   4. search the approved site content (context.js) by keyword and by meaning
  *   5. a free model answers: Cloudflare first, Groq as the backup
  *   6. each sentence is checked against the approved text, then streamed
  *
  * It is read-only: no tools, no browsing, and nothing a visitor says is stored.
  */
 
-import { FACTS, PROJECTS, WRITING_INDEX, SITE_CHUNKS } from "./context.js";
+import { FACTS, PROJECTS, WRITING_INDEX, SITE_CHUNKS, CHUNK_VECTORS } from "./context.js";
 import { REPLIES, screenQuestion, AnswerChecker, SentenceSplitter } from "./safety.js";
 import { CHAT, LIMITS, SITE } from "../../assets/js/ask-david-config.js";
 export { UsageLimiter } from "./usage-limiter.js";
@@ -46,9 +46,12 @@ If asked how to contact David, say to use the email button on screen, then add t
 
 const WANTS_MORE = /\b(more|details?|elaborate|explain|in depth|longer|walk me through)\b/i;
 
-// Retrieval. The site is split into small sections at build time, and each
-// question gets only the best matches (BM25 keyword scoring: no extra service,
-// no cost). The resume, project list and post list always go along.
+// Retrieval (the R in RAG). The site is split into small sections at build time,
+// and each question gets only the best matches. Two rankings are blended: BM25
+// keyword scoring, which is exact about names, and embedding similarity, which
+// understands other wordings. With this few sections the vectors ship with the
+// Worker, so there is no vector database to run or pay for.
+// The resume, project list and post list always go along.
 const STOPWORDS = new Set(
   ("the and for are but not you your yours with what whats who whom how why when where which this that these those " +
     "about from into over than then them they their there here have has had was were will would could should can " +
@@ -85,15 +88,14 @@ const INDEX = (() => {
 
 const NEWEST = (WRITING_INDEX.match(/^1\. "(.+?)" \(.+?\) (\S+)/) || []).slice(1);
 
-export function retrieve(query, budget) {
-  let q = String(query);
+function rankByKeyword(question) {
+  let q = String(question);
   // "newest/latest paper" carries no topic words; point it at the newest post.
   if (NEWEST.length && /\b(newest|latest|recent|last|new)\b/i.test(q)) q += " " + NEWEST[0];
   const terms = [...new Set(tokenize(q))];
-  if (!terms.length) return [];
   const k1 = 1.2, b = 0.75;
   const scored = [];
-  for (const d of INDEX.docs) {
+  INDEX.docs.forEach((d, i) => {
     let score = 0;
     for (const t of terms) {
       const f = d.tf.get(t);
@@ -102,19 +104,50 @@ export function retrieve(query, budget) {
       score += (idf * f * (k1 + 1)) / (f + k1 * (1 - b + (b * d.len) / INDEX.avg));
     }
     // A piece's opening section says what the whole piece is about.
-    if (score > 0) scored.push({ score: d.chunk.lead ? score * 1.3 : score, chunk: d.chunk });
+    if (score > 0) scored.push({ i, score: d.chunk.lead ? score * 1.3 : score });
+  });
+  return scored.sort((x, y) => y.score - x.score).map((x) => x.i);
+}
+
+// One signed byte per number, all sections back to back.
+const VECTORS = Int8Array.from(atob(CHUNK_VECTORS), (c) => c.charCodeAt(0));
+const VECTOR_SIZE = VECTORS.length / SITE_CHUNKS.length;
+
+function rankByMeaning(questionVector) {
+  const score = SITE_CHUNKS.map((_, i) => questionVector.reduce((sum, x, n) => sum + x * VECTORS[i * VECTOR_SIZE + n], 0));
+  return score.map((_, i) => i).sort((x, y) => score[y] - score[x]);
+}
+
+/** The best sections that fit in `budget` characters. Works without a question vector. */
+export function retrieve(question, budget, questionVector = null) {
+  let ranked = rankByKeyword(question);
+  if (questionVector?.length === VECTOR_SIZE) {
+    // Reciprocal rank fusion: a high place in either list counts, whatever the scores.
+    const blended = SITE_CHUNKS.map(() => 0);
+    for (const list of [ranked, rankByMeaning(questionVector)]) list.forEach((i, place) => (blended[i] += 1 / (20 + place)));
+    ranked = blended.map((_, i) => i).sort((x, y) => blended[y] - blended[x]);
   }
-  scored.sort((a, b2) => b2.score - a.score);
   const picked = [];
   let used = 0;
-  for (const { chunk } of scored) {
-    const size = chunk.text.length + 120;
+  for (const i of ranked) {
+    const size = SITE_CHUNKS[i].text.length + 120;
     if (used + size > budget) continue;
-    picked.push(chunk);
+    picked.push(SITE_CHUNKS[i]);
     used += size;
     if (used > budget - 300) break;
   }
   return picked;
+}
+
+async function embedQuestion(env, messages) {
+  const text = [CHAT.search.questionPrefix + retrievalQuery(messages)];
+  try {
+    const reply = await withTimeout(env.AI.run(CHAT.search.model, { text, pooling: "cls" }), CHAT.search.timeoutMs);
+    return reply.data[0];
+  } catch (err) {
+    console.log("SEARCH_BY_KEYWORD_ONLY", String(err?.message || err).slice(0, 200));
+    return null;
+  }
 }
 
 function formatExcerpts(chunks) {
@@ -128,7 +161,7 @@ function retrievalQuery(messages) {
 }
 
 /** The approved text for this question. The answer is later checked against it. */
-export function buildSources(messages, budget) {
+export function buildSources(messages, budget, questionVector = null) {
   return `RESUME (/resume/)
 ${FACTS}
 
@@ -142,7 +175,7 @@ CONTACT
 ${CONTACT}
 
 MORE FROM THE SITE
-${formatExcerpts(retrieve(retrievalQuery(messages), budget))}`;
+${formatExcerpts(retrieve(retrievalQuery(messages), budget, questionVector))}`;
 }
 
 export function buildSystemPrompt(messages, budget, mode = "text", sources = buildSources(messages, budget)) {
@@ -394,9 +427,10 @@ async function askLimiter(env, body) {
 
 async function answer(env, messages, mode, permit) {
   let mainSpent = false;
+  const questionVector = permit.service === "main" ? await embedQuestion(env, messages) : null;
   if (permit.service === "main") {
     try {
-      const sources = buildSources(messages, CHAT.excerptCharacters);
+      const sources = buildSources(messages, CHAT.excerptCharacters, questionVector);
       const text = await firstOfTwo(() => startMain(env, buildSystemPrompt(messages, 0, mode, sources), messages, mode));
       return { body: checkedAnswer(text, sources) };
     } catch (err) {
@@ -411,7 +445,7 @@ async function answer(env, messages, mode, permit) {
   }
   if (!permit.allowed || !env.GROQ_API_KEY) return { failed: "daily" };
   try {
-    const sources = buildSources(messages, CHAT.backupExcerptCharacters);
+    const sources = buildSources(messages, CHAT.backupExcerptCharacters, questionVector);
     const text = await firstWords(startBackup(env, buildSystemPrompt(messages, 0, mode, sources), messages, mode));
     return { body: checkedAnswer(text, sources) };
   } catch (err) {

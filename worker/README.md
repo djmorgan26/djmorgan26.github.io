@@ -59,7 +59,7 @@ A pass means these checks passed, not that a wrong answer is impossible. Read th
 
 ### By hand, with a real microphone
 
-Use the preview, on a laptop with Chrome or Edge:
+Run `scripts/dev.sh` and open http://localhost:4001 on a laptop with Chrome or Edge:
 
 - [ ] Quiet room, headphones: ask three questions. The transcript is right.
 - [ ] Laptop speakers at normal volume: it doesn't interrupt or answer itself.

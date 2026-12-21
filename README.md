@@ -45,4 +45,7 @@ The chat and voice assistant in the corner. How it works, with results: [`ask-da
 ### Try changes
 
 `scripts/dev.sh` runs the site at http://localhost:4001 against the preview Worker.
-The live Worker refuses requests from localhost on purpose.
+The live Worker refuses requests from localhost on purpose. Use `scripts/dev.sh restart` after switching branches.
+
+Try voice here, not on the preview Worker's own page: Hugging Face, which hosts the speech models,
+refuses requests from `workers.dev` addresses. It accepts localhost and `djmorgan26.github.io`.

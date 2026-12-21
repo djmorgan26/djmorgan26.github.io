@@ -1,29 +1,33 @@
 ---
-layout: default
+layout: page
 title: How Ask David works
 permalink: /ask-david/
 description: "How the Ask David voice assistant is built: speech models in the browser, a free model behind strict limits, and answers checked against this site."
 ---
 
-# How Ask David works
-
 Ask David is the assistant in the corner of this site. You can type to it or talk to it, and interrupt it like a person. It is an AI with a stock voice, not a recording or copy of mine. It costs nothing to run.
 
 ## What happens when you ask something
 
-```
- Your browser                                      Cloudflare Worker
- ------------                                      -----------------
- microphone
-   -> is someone talking?   (Silero)
-   -> speech to text        (Moonshine)  -- text -->  limits and screening
-                                                      search this site
-                                                      language model (GLM-4.7-Flash)
- speaker                                              check every sentence
-   <- text to speech        (Kokoro)     <- text ---  stream it back
-```
+**On your computer**
 
-The three speech models run on your own graphics chip, so your audio never leaves your device. Only the words are sent, and this site doesn't store them. Cloudflare, or Groq as a backup, processes those words to write the answer.
+1. Silero listens for speech, and notices when you stop.
+2. Moonshine turns your speech into text.
+
+**On a Cloudflare Worker**
+
+3. The question is checked against the limits, and private or manipulative questions get a fixed reply.
+4. Search picks the sections of this site that fit the question.
+5. A language model, GLM-4.7-Flash, writes a short answer from those sections.
+6. Every sentence is checked against them before it is sent.
+{: start="3"}
+
+**Back on your computer**
+
+7. Kokoro speaks each sentence as it arrives.
+{: start="7"}
+
+Your audio never leaves your device. Only the words are sent, and this site doesn't store them. Cloudflare, or Groq as a backup, processes those words to write the answer.
 
 ## Choices, and what they cost
 

@@ -1,1 +1,14 @@
 # Measured results shown on the "How Ask David works" page. Only real measurements go here.
+measured: "December 21, 2026"
+scenarios: 49            # npm run eval, against the preview Worker
+voice_passed: 48         # the miss was a needless "I'm not sure"
+text_passed: 49
+first_words_median_ms: 572   # 78 answers that used the model, measured from a cloud server
+first_words_p95_ms: 1806
+search_questions: 24     # npm run eval:search
+search_keyword: 17
+search_both: 22
+laptop:                  # fill in from "Copy results" after the speed test, then this appears on the page
+  device: ""             # for example "MacBook Pro M3, Chrome 143"
+  first_sound_median_ms:
+  first_sound_p95_ms:

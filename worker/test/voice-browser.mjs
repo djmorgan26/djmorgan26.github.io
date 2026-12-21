@@ -145,6 +145,18 @@ const tests = {
     assert.ok(!/platforms/.test(sent[1].content));
     return t;
   },
+  "clearing the chat also clears what voice remembers": async () => {
+    const t = await open();
+    await startVoice(t);
+    await say(t.page);
+    await state(t.page, "^Speaking");
+    await t.page.click(".cb-clear");
+    await state(t.page, "^Listening");
+    await say(t.page);
+    await state(t.page, "^Speaking");
+    assert.equal(t.asked[1].messages.length, 1);
+    return t;
+  },
   "stop, and closing the panel, both release the microphone": async () => {
     const t = await open();
     const live = () => t.page.evaluate(() => window.micTracks.filter((x) => x.readyState === "live").length);

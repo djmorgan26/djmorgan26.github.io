@@ -474,7 +474,7 @@
     if (voice) voice.hush();
     if (pending) pending.abort();
     endBusy();
-    messages = [];
+    messages.length = 0; // emptied in place: voice shares this list
     persist();
     paintHistory();
     input.focus();

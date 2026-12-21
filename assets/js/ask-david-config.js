@@ -51,11 +51,24 @@ export const LIMITS = {
 
 export const VOICE = {
   // Pinned to exact commits, so a changed upload can never reach a visitor.
+  // `files` picks the variant. Sizes are what the visitor downloads once, in MB.
   models: {
-    speechDetector: { id: "onnx-community/silero-vad", revision: "e71cae966052b992a7eca6b17738916ce0eca4ec" },
-    transcriber: { id: "onnx-community/whisper-base.en", revision: "51eefc0af78b103839eda9e7e4f4186acc6517fe" },
-    speaker: { id: "onnx-community/Kokoro-82M-v1.0-ONNX", revision: "1939ad2a8e416c0acfeecc08a694d14ef25f2231" },
+    speechDetector: { id: "onnx-community/silero-vad", revision: "e71cae966052b992a7eca6b17738916ce0eca4ec", files: "fp32", megabytes: 2 },
+    transcriber: { id: "onnx-community/moonshine-base-ONNX", revision: "b1e9b6aae3c3c7298f10c3798393fdf38e8fbbad", files: "q4", megabytes: 98 },
+    speaker: { id: "onnx-community/Kokoro-82M-v1.0-ONNX", revision: "1939ad2a8e416c0acfeecc08a694d14ef25f2231", files: "fp32", megabytes: 326 },
+    // Half the size. Used where the graphics chip supports it and the sound check passes.
+    compactSpeaker: { files: "fp16", megabytes: 163 },
   },
+  runtimeMegabytes: 27,
+  soundCheck: "Hello, I can tell you about David and his work.", // spoken silently, then transcribed, before first use
+  // Names the transcriber mishears, corrected before the question is sent.
+  nameCorrections: [
+    ["Kalshi", "k[aoe][lu]?s?c?h+[iy]+i?|calche|coward?shi|kaushi+|kaoshi"],
+    ["PrintGen", "print,? ?(gen|jen|jenn|jam|gin)"],
+    ["Claude Code", "(cloud|clawed|clod) code"],
+    ["URFMP", "u\\.? ?r\\.? ?f\\.? ?m\\.? ?p\\.?|earth ?mp"],
+    ["AT&T", "a ?t ?(and|&|n) ?t"],
+  ],
   stockVoice: "af_heart", // a stock Kokoro voice, not David's
   sampleRate: 16000,
   frameSamples: 512, // 32 ms, the size Silero expects
@@ -72,5 +85,12 @@ export const VOICE = {
   maxTurnSeconds: 28,
   idleStopSeconds: 120, // release the microphone if nobody talks
   firstPhraseCharacters: 60, // speak the first clause early in a long sentence
+  maxSlowness: 0.7, // seconds of work per second of speech; slower devices get text chat
+  answerTimeoutMs: 20000,
+  speedTestQuestions: [
+    "What does David work on?", "Where did David go to school?", "What is PrintGen?", "How many agent skills has he packaged?",
+    "What is his newest paper about?", "Does he have any certifications?", "What did he do as an intern?",
+    "Tell me about the geofence platform.", "What is the quantum starter kit?", "How big was his platform team?",
+  ],
   targets: { medianMs: 1500, p95Ms: 3000, interruptMs: 300 },
 };

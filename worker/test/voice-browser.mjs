@@ -1,0 +1,251 @@
+/**
+ * Browser tests for the chat widget and its voice controls: npm run test:browser
+ *
+ * The real page code runs in Chromium. The speech models, the microphone sound
+ * and the answer service are stand-ins, so this needs no network or graphics
+ * chip. (Run `npx playwright install chromium` once if it asks.)
+ */
+import http from "node:http";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { VOICE } from "../../assets/js/ask-david-config.js";
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const page_ = (voice) => `<!doctype html><html lang="en"><head><title>t</title><link rel="stylesheet" href="/assets/css/main.css"><link rel="stylesheet" href="/assets/css/chatbot.css"></head>
+<body><main>Page</main><div id="chatbot-root" data-endpoint="/chat" data-voice="${voice}"></div><script src="/assets/js/chatbot.js" defer></script></body></html>`;
+
+// Loud sound counts as speech; transcripts and voices are canned.
+const FAKE_WORKER = `
+self.onmessage = async ({ data }) => {
+  const reply = (result) => self.postMessage({ type: "result", id: data.id, result });
+  if (data.type === "loadModels" && self.name === "models" && FAIL) return self.postMessage({ type: "failure", id: data.id, message: "gpu lost" });
+  if (data.type === "loadModels") { self.postMessage({ type: "progress", loadedMb: 100 }); return setTimeout(() => reply({ voiceFiles: "fake", slowness: SLOWNESS }), DELAY); }
+  if (data.type === "detect") return reply(Math.max(...data.frame) > 0.05 ? 0.95 : 0.01);
+  if (data.type === "transcribe") return reply("What does David do?");
+  if (data.type === "speak") return reply({ audio: new Float32Array(24000 * 3).fill(0.01), rate: 24000 });
+  if (data.type !== "drop") reply(null);
+};`;
+
+const server = http.createServer((q, s) => {
+  const path = q.url.split("?")[0];
+  const file = new URL("../.." + path, import.meta.url);
+  if (path === "/" || path === "/off") return s.writeHead(200, { "content-type": "text/html" }).end(page_(path === "/"));
+  if (!path.startsWith("/assets/") || !existsSync(file)) return s.writeHead(404).end();
+  s.writeHead(200, { "content-type": path.endsWith(".css") ? "text/css" : "text/javascript" }).end(readFileSync(file));
+});
+await new Promise((r) => server.listen(0, r));
+const base = `http://localhost:${server.address().port}`;
+const browser = await chromium.launch();
+
+async function open({ path = "/", mic = "allowed", gpu = true, fail = false, slowness = 0.1, delay = 50, testing = true, answer, ...options } = {}) {
+  const context = await browser.newContext(options);
+  await context.addInitScript(({ mic, gpu, testing }) => {
+    if (testing) window.askDavidVoiceTest = { device: "fake" };
+    Object.defineProperty(navigator, "gpu", { value: gpu ? { requestAdapter: async () => ({ features: new Set(), info: { vendor: "fake" } }) } : undefined });
+    window.micTracks = [];
+    window.micRequests = 0;
+    navigator.mediaDevices.getUserMedia = async () => {
+      window.micRequests++;
+      if (mic === "denied") throw new DOMException("no", "NotAllowedError");
+      const c = (window.fakeMic ||= new AudioContext());
+      await c.resume();
+      const tone = c.createOscillator(), level = c.createGain(), out = c.createMediaStreamDestination();
+      level.gain.value = 0;
+      tone.connect(level).connect(out);
+      tone.start();
+      window.talk = (on) => (level.gain.value = on ? 0.5 : 0);
+      window.micTracks.push(...out.stream.getTracks());
+      return out.stream;
+    };
+  }, { mic, gpu, testing });
+  const page = await context.newPage();
+  const requests = [];
+  const asked = [];
+  page.on("request", (r) => requests.push(new URL(r.url()).pathname));
+  await context.route("**/voice-worker.js", (r) => r.fulfill({ contentType: "text/javascript", body: `const FAIL=${fail}, SLOWNESS=${slowness}, DELAY=${delay};${FAKE_WORKER}` }));
+  await context.route("**/chat", (r) => {
+    asked.push(r.request().postDataJSON());
+    if (answer) return r.fulfill(answer);
+    return r.fulfill({ contentType: "text/event-stream", body: 'data: {"response":"David works at AT&T. "}\n\ndata: {"response":"He builds platforms for engineers."}\n\ndata: [DONE]\n\n' });
+  });
+  await page.goto(base + path);
+  await page.click(".cb-launcher");
+  await page.waitForFunction(() => document.activeElement?.classList.contains("cb-input"));
+  return { page, requests, asked, context };
+}
+async function startVoice(t) {
+  await t.page.click(".cb-mic");
+  await t.page.click("[data-do=start]");
+  await t.page.waitForFunction(() => /^Listening/.test(document.querySelector(".cb-voice-status")?.textContent), null, { timeout: 8000 });
+}
+async function say(page, ms = 600) {
+  await page.evaluate(() => window.talk(true));
+  await page.waitForTimeout(ms);
+  await page.evaluate(() => window.talk(false));
+}
+const state = (page, pattern) => page.waitForFunction((p) => new RegExp(p).test(document.querySelector(".cb-voice-status")?.textContent), pattern, { timeout: 8000 });
+async function typedChatWorks({ page }) {
+  await page.fill(".cb-input", "What does he do?");
+  await page.press(".cb-input", "Enter");
+  await page.waitForFunction(() => /AT&T/.test(document.querySelector(".cb-msg.bot:last-child")?.textContent), null, { timeout: 5000 });
+}
+
+const tests = {
+  "the normal page loads no voice code and never touches the microphone": async () => {
+    const t = await open();
+    await typedChatWorks(t);
+    assert.ok(!t.requests.some((r) => /voice|ask-david-config/.test(r)), t.requests.join());
+    assert.equal(await t.page.evaluate(() => window.micRequests), 0);
+    return t;
+  },
+  "the off switch removes the microphone button and leaves chat working": async () => {
+    const t = await open({ path: "/off" });
+    assert.equal(await t.page.locator(".cb-mic").count(), 0);
+    await typedChatWorks(t);
+    return t;
+  },
+  "size and AI notice come before any download or microphone request": async () => {
+    const t = await open();
+    await t.page.click(".cb-mic");
+    await t.page.waitForSelector("[data-do=start]");
+    const card = await t.page.locator(".cb-voice").innerText();
+    assert.match(card, /AI with a stock voice/);
+    assert.match(card, /\d{3} MB/);
+    assert.ok(!t.requests.some((r) => /voice-worker/.test(r)));
+    assert.equal(await t.page.evaluate(() => window.micRequests), 0);
+    return t;
+  },
+  "a spoken question is transcribed, answered aloud and timed": async () => {
+    const t = await open();
+    await startVoice(t);
+    await say(t.page);
+    await state(t.page, "^Speaking");
+    assert.deepEqual([t.asked[0].mode, t.asked[0].messages[0].content], ["voice", "What does David do?"]);
+    await state(t.page, "^Listening");
+    assert.equal(await t.page.locator("[data-timing] tbody tr").count(), 1);
+    assert.ok(!(await t.page.evaluate(() => sessionStorage.getItem("cb_msgs") || "")).includes("What does David do?"));
+    return t;
+  },
+  "interrupting stops the voice in time and keeps only what was heard": async () => {
+    const t = await open();
+    await startVoice(t);
+    await say(t.page);
+    await state(t.page, "^Speaking");
+    await t.page.waitForTimeout(1200);
+    await say(t.page);
+    await t.page.waitForSelector(".cb-cut");
+    const heard = await t.page.locator(".cb-msg:has(.cb-cut)").innerText();
+    assert.ok(!/platforms/.test(heard), heard);
+    const ms = Number((await t.page.locator("[data-timing]").textContent()).match(/interrupted: (\d+) ms/)[1]);
+    assert.ok(ms <= VOICE.targets.interruptMs, `${ms} ms`);
+    await state(t.page, "^Speaking");
+    const sent = t.asked[1].messages;
+    assert.deepEqual(sent.map((m) => m.role), ["user", "assistant", "user"]);
+    assert.ok(!/platforms/.test(sent[1].content));
+    return t;
+  },
+  "stop, and closing the panel, both release the microphone": async () => {
+    const t = await open();
+    const live = () => t.page.evaluate(() => window.micTracks.filter((x) => x.readyState === "live").length);
+    await startVoice(t);
+    assert.equal(await live(), 1);
+    await t.page.click("[data-do=stop]");
+    assert.equal(await live(), 0);
+    await startVoice(t);
+    await t.page.keyboard.press("Escape");
+    assert.equal(await live(), 0);
+    return t;
+  },
+  "stopping during the download cancels it, and voice can start again": async () => {
+    const t = await open({ delay: 700 });
+    await t.page.click(".cb-mic");
+    await t.page.click("[data-do=start]");
+    await t.page.waitForTimeout(200);
+    await t.page.click("[data-do=stop]");
+    await t.page.waitForTimeout(900);
+    assert.ok(await t.page.locator(".cb-voice").isHidden());
+    await startVoice(t);
+    return t;
+  },
+  "a denied microphone downloads nothing and leaves chat working": async () => {
+    const t = await open({ mic: "denied" });
+    await t.page.click(".cb-mic");
+    await t.page.click("[data-do=start]");
+    await t.page.getByText("Voice needs your microphone").waitFor();
+    assert.ok(!t.requests.some((r) => /voice-worker/.test(r)));
+    await typedChatWorks(t);
+    return t;
+  },
+  "devices without WebGPU, and phones, are offered text instead": async () => {
+    const t = await open({ gpu: false });
+    await t.page.click(".cb-mic");
+    await t.page.getByText("Voice needs a browser with WebGPU").waitFor();
+    await typedChatWorks(t);
+    await t.context.close();
+    const phone = await open({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Mobile/15E148", viewport: { width: 390, height: 844 } });
+    await phone.page.click(".cb-mic");
+    await phone.page.getByText("phones and tablets").waitFor();
+    assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await typedChatWorks(phone);
+    return phone;
+  },
+  "models that fail, or run too slowly, fall back to text": async () => {
+    const broken = await open({ fail: true });
+    await broken.page.click(".cb-mic");
+    await broken.page.click("[data-do=start]");
+    await broken.page.getByText("Voice couldn't start on this device").waitFor();
+    await typedChatWorks(broken);
+    await broken.context.close();
+    const slow = await open({ slowness: 3, testing: false });
+    await slow.page.click(".cb-mic");
+    await slow.page.click("[data-do=start]");
+    await slow.page.getByText("too slow for a smooth voice").waitFor();
+    await typedChatWorks(slow);
+    return slow;
+  },
+  "the free limit is explained in voice and in text": async () => {
+    const message = "Ask David has used up today's free answers.";
+    const t = await open({ answer: { status: 503, contentType: "application/json", body: JSON.stringify({ message }) } });
+    await startVoice(t);
+    await say(t.page);
+    await t.page.getByText(message).waitFor();
+    await state(t.page, "^Listening");
+    await t.page.fill(".cb-input", "hello");
+    await t.page.press(".cb-input", "Enter");
+    await t.page.waitForFunction((m) => document.querySelectorAll(".cb-msg.bot").length >= 3, message);
+    return t;
+  },
+  "voice works from the keyboard and announces its state": async () => {
+    const t = await open();
+    await t.page.focus(".cb-mic");
+    await t.page.keyboard.press("Enter");
+    await t.page.waitForFunction(() => document.activeElement?.dataset.do === "start");
+    await t.page.keyboard.press("Enter");
+    await state(t.page, "^Listening");
+    assert.equal(await t.page.getAttribute(".cb-voice-status", "role"), "status");
+    assert.equal(await t.page.evaluate(() => document.activeElement.dataset.do), "stop");
+    await t.page.keyboard.press("Enter");
+    assert.ok(await t.page.evaluate(() => document.activeElement.classList.contains("cb-mic")));
+    return t;
+  },
+};
+
+let failed = 0;
+const names = Object.keys(tests);
+const next = async () => {
+  for (let name = names.shift(); name; name = names.shift()) {
+    try {
+      await (await tests[name]()).context.close();
+      console.log(`pass  ${name}`);
+    } catch (err) {
+      failed++;
+      console.log(`FAIL  ${name}\n      ${String(err.stack).split("\n").slice(0, 5).join("\n      ")}`);
+    }
+  }
+};
+await Promise.all([next(), next(), next()]);
+await browser.close();
+server.close();
+console.log(failed ? `\n${failed} failed.` : "\nAll browser tests passed.");
+process.exitCode = failed ? 1 : 0;

@@ -12,10 +12,22 @@
     "deploy:preview": "wrangler deploy --env preview",
     "tail": "wrangler tail",
     "test": "node --test \"test/*.test.mjs\"",
-    "eval": "node test/eval.mjs"
+    "eval": "node test/eval.mjs",
+    "build:voice": "node scripts/build-voice-models.mjs",
+    "test:browser": "node test/voice-browser.mjs"
   },
   "devDependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "esbuild": "0.28.2",
+    "kokoro-js": "1.2.1",
+    "phonemizer": "1.2.1",
+    "playwright": "^1.66.1",
     "wrangler": "^4.176.2"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "kokoro-js": {
+      "@huggingface/transformers": "4.3.2"
+    }
+  }
 }

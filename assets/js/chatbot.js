@@ -2,10 +2,12 @@
    Ask David: chat widget (vanilla JS, no deps)
    Talks to the Cloudflare Worker set in #chatbot-root[data-endpoint].
    If the endpoint is missing/placeholder, the widget never appears.
+   Voice lives in voice.js and is loaded only when a visitor asks for it.
    ============================================================ */
 (function () {
   "use strict";
 
+  var scriptUrl = document.currentScript ? document.currentScript.src : location.href;
   var root = document.getElementById("chatbot-root");
   if (!root) return;
   var ENDPOINT = (root.getAttribute("data-endpoint") || "").trim();
@@ -13,11 +15,11 @@
   if (!ENDPOINT || ENDPOINT.indexOf("REPLACE") !== -1) return;
 
   var GREETING =
-    "Hi, I'm Ask David, an AI guide to David Morgan. Ask me about his work, his projects, what he's looking for, or how to get in touch.";
+    "Hi, I'm Ask David, an AI guide to David Morgan. Ask me about his work, his projects, his writing, or how to get in touch.";
   var CHIPS = [
     "What does David work on?",
     "Tell me about the quantum starter kit",
-    "What roles is he looking for?",
+    "What has he written about?",
     "How do I reach him?",
   ];
 
@@ -30,6 +32,11 @@
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
   var ICON_SEND =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>';
+
+  var ICON_MIC =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg>';
+  // Off unless _config.yml sets voice_enabled: true.
+  var VOICE_ON = root.getAttribute("data-voice") === "true";
 
   // ---- DOM scaffolding ----
   root.innerHTML =
@@ -48,8 +55,10 @@
     "</header>" +
     '<div class="cb-messages" aria-live="polite"></div>' +
     '<div class="cb-chips"></div>' +
+    '<div class="cb-voice" hidden></div>' +
     '<form class="cb-composer">' +
     '<textarea class="cb-input" rows="1" placeholder="Ask about David…" aria-label="Type your question"></textarea>' +
+    (VOICE_ON ? '<button class="cb-mic" type="button" aria-label="Talk with Ask David" title="Talk with Ask David">' + ICON_MIC + "</button>" : "") +
     '<button class="cb-send" type="submit" aria-label="Send">' + ICON_SEND + "</button>" +
     "</form>" +
     '<p class="cb-footer-note">AI can be imperfect; for anything important, <a href="mailto:davidjmorgan26@gmail.com">email David</a>.</p>' +
@@ -64,10 +73,13 @@
   var sendBtn = root.querySelector(".cb-send");
   var closeBtn = root.querySelector(".cb-close");
   var clearBtn = root.querySelector(".cb-clear");
+  var micBtn = root.querySelector(".cb-mic");
 
   // ---- conversation state (this tab/session only) ----
   var messages = loadMsgs(); // [{role, content}]
   var busy = false;
+  var pending = null; // the request being answered, so it can be cancelled
+  var voice = null; // set by voice.js once a visitor turns voice on
 
   function loadMsgs() {
     try {
@@ -80,7 +92,8 @@
   }
   function persist() {
     try {
-      sessionStorage.setItem("cb_msgs", JSON.stringify(messages));
+      // Typed chat survives a page change in this tab. Spoken turns are never saved.
+      sessionStorage.setItem("cb_msgs", JSON.stringify(messages.filter(function (m) { return !m.voice; })));
     } catch (e) {}
   }
 
@@ -300,6 +313,7 @@
     text = (text || "").trim();
     if (!text || busy) return;
 
+    if (voice) voice.hush();
     chipsEl.innerHTML = "";
     addBubble("user", esc(text));
     messages.push({ role: "user", content: text });
@@ -324,10 +338,13 @@
       requestAnimationFrame(flush);
     }
 
+    var request = new AbortController();
+    pending = request;
     fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: messages }),
+      body: JSON.stringify({ messages: messages.slice(-16).map(function (m) { return { role: m.role, content: m.content }; }) }),
+      signal: request.signal,
     })
       .then(function (res) {
         var ct = res.headers.get("Content-Type") || "";
@@ -342,7 +359,9 @@
                 j.message ||
                 "Sorry, I couldn't reach the model just now. Try again in a moment, or email David at davidjmorgan26@gmail.com.";
               bubble.innerHTML = renderBot(msg);
-              finish(msg);
+              messages.pop(); // an error is not part of the conversation
+              persist();
+              endBusy();
             });
         }
         var reader = res.body.getReader();
@@ -379,6 +398,9 @@
         return pump();
       })
       .catch(function () {
+        if (request.signal.aborted) return;
+        messages.pop();
+        persist();
         bubble.innerHTML = renderBot(
           "Sorry, something went wrong reaching the assistant. Please try again, or email David at davidjmorgan26@gmail.com."
         );
@@ -389,11 +411,42 @@
       messages.push({ role: "assistant", content: text });
       persist();
       endBusy();
+      if (voice) voice.readAloud(text);
     }
-    function endBusy() {
-      busy = false;
-      sendBtn.disabled = false;
-    }
+  }
+  function endBusy() {
+    busy = false;
+    pending = null;
+    sendBtn.disabled = false;
+  }
+
+  // ---- voice ----
+  function openVoice() {
+    if (voice) return voice.open();
+    micBtn.disabled = true;
+    import(micBtn.getAttribute("data-src"))
+      .then(function (module) {
+        voice = module.createVoice({
+          box: root.querySelector(".cb-voice"),
+          messagesEl: msgsEl,
+          button: micBtn,
+          endpoint: ENDPOINT,
+          messages: function () { return messages; },
+          addBubble: addBubble,
+          renderBot: renderBot,
+          escapeHtml: esc,
+          scrollDown: scrollDown,
+          hideChips: function () { chipsEl.innerHTML = ""; },
+          focusInput: function () { input.focus(); },
+        });
+        voice.open();
+      })
+      .catch(function () {
+        addBubble("bot", renderBot("Voice couldn't load, but you can keep typing."));
+      })
+      .then(function () {
+        micBtn.disabled = false;
+      });
   }
 
   // ---- open / close ----
@@ -409,6 +462,7 @@
     }, 60);
   }
   function close() {
+    if (voice) voice.stop(); // closing the panel always releases the microphone
     root.classList.remove("cb-open");
     panel.setAttribute("aria-hidden", "true");
     try {
@@ -417,6 +471,9 @@
     launcher.querySelector(".cb-launcher-btn").focus();
   }
   function clearChat() {
+    if (voice) voice.hush();
+    if (pending) pending.abort();
+    endBusy();
     messages = [];
     persist();
     paintHistory();
@@ -432,6 +489,10 @@
   launcher.addEventListener("click", open);
   closeBtn.addEventListener("click", close);
   clearBtn.addEventListener("click", clearChat);
+  if (micBtn) {
+    micBtn.setAttribute("data-src", new URL("voice.js", scriptUrl).href);
+    micBtn.addEventListener("click", openVoice);
+  }
   // Close the panel when the user clicks any link inside the chat that
   // causes navigation (action buttons, cards, the footer email link, etc.),
   // so the destination page isn't covered by the auto-restored panel.

@@ -1,0 +1,125 @@
+/* ============================================================
+   Ask David voice: runs the speech models off the main thread.
+   voice.js starts it twice: once as "detector" (is someone talking?) and
+   once as "models" (speech to text, text to speech), so a long sentence being
+   generated never delays noticing an interruption.
+   Audio comes in and goes out as messages. This file makes no request with it.
+   ============================================================ */
+import { AutoModel, AutoTokenizer, KokoroTTS, StyleTextToSpeech2Model, Tensor, env, pipeline } from "./voice-models.js";
+import { VOICE } from "./ask-david-config.js";
+import { correctNames, sameWords } from "./voice-session.js";
+
+env.allowLocalModels = false;
+const { speechDetector, transcriber, speaker, compactSpeaker } = VOICE.models;
+
+let detector, detectorState, detectorContext;
+let transcribe, voice;
+const dropped = new Set(); // speech requests that were interrupted
+let queue = Promise.resolve();
+
+/** Adds up progress over all files, because each arrives separately. */
+const files = new Map();
+function onProgress(p) {
+  if (p.status !== "progress") return;
+  files.set(p.name + p.file, p.loaded);
+  self.postMessage({ type: "progress", loadedMb: [...files.values()].reduce((a, b) => a + b, 0) / 1e6 });
+}
+
+async function loadDetector() {
+  detector = await AutoModel.from_pretrained(speechDetector.id, {
+    revision: speechDetector.revision, config: { model_type: "custom" }, dtype: speechDetector.files, device: "wasm", progress_callback: onProgress,
+  });
+  resetDetector();
+  await detectSpeech(new Float32Array(VOICE.frameSamples)); // warm up
+  resetDetector();
+}
+function resetDetector() {
+  detectorState = new Tensor("float32", new Float32Array(2 * 1 * 128), [2, 1, 128]);
+  detectorContext = new Float32Array(64);
+}
+async function detectSpeech(frame) {
+  // Silero expects the last 64 samples of the previous frame in front of this one.
+  const input = new Float32Array(64 + frame.length);
+  input.set(detectorContext);
+  input.set(frame, 64);
+  detectorContext = frame.slice(-64);
+  const out = await detector({
+    input: new Tensor("float32", input, [1, input.length]),
+    sr: new Tensor("int64", BigInt64Array.from([BigInt(VOICE.sampleRate)]), []),
+    state: detectorState,
+  });
+  detectorState = out.stateN;
+  return out.output.data[0];
+}
+
+async function loadSpeaker(dtype, device) {
+  const shared = { revision: speaker.revision, progress_callback: onProgress };
+  const [model, tokenizer] = await Promise.all([
+    StyleTextToSpeech2Model.from_pretrained(speaker.id, { ...shared, dtype, device }),
+    AutoTokenizer.from_pretrained(speaker.id, shared),
+  ]);
+  return new KokoroTTS(model, tokenizer);
+}
+
+async function toText(audio) {
+  // About 6.5 tokens a second of speech is the model's own guide; it stops runaway repeats.
+  const seconds = audio.length / VOICE.sampleRate;
+  const { text } = await transcribe(audio, { max_new_tokens: Math.max(8, Math.ceil(seconds * 6.5)) });
+  return correctNames(text.trim());
+}
+
+async function toSpeech(text) {
+  const { audio, sampling_rate: rate } = await voice.generate(text, { voice: VOICE.stockVoice });
+  return { audio, rate };
+}
+
+/** Speaks a known sentence silently and reads it back. Also warms up both models. */
+async function soundCheck() {
+  const { audio, rate } = await toSpeech(VOICE.soundCheck);
+  const step = rate / VOICE.sampleRate;
+  const heard = await toText(Float32Array.from({ length: Math.floor(audio.length / step) }, (_, i) => audio[Math.floor(i * step)]));
+  return sameWords(heard, VOICE.soundCheck) >= 0.7;
+}
+
+async function loadModels({ compact, device }) {
+  transcribe = await pipeline("automatic-speech-recognition", transcriber.id, {
+    revision: transcriber.revision, dtype: transcriber.files, device, progress_callback: onProgress,
+  });
+  let used = compact ? compactSpeaker.files : speaker.files;
+  voice = await loadSpeaker(used, device);
+  let clear = await soundCheck();
+  if (!clear && compact) {
+    // Some graphics chips garble the compact voice. Use the full one instead.
+    await voice.model.dispose();
+    used = speaker.files;
+    voice = await loadSpeaker(used, device);
+    clear = await soundCheck();
+  }
+  if (!clear) throw new Error("sound_check_failed");
+  // Speech must be made faster than it is played, or every answer would stutter.
+  const began = performance.now();
+  const { audio, rate } = await toSpeech(VOICE.soundCheck);
+  return { voiceFiles: used, slowness: (performance.now() - began) / 1000 / (audio.length / rate) };
+}
+
+const jobs = {
+  loadDetector,
+  loadModels,
+  resetDetector: async () => resetDetector(),
+  detect: ({ frame }) => detectSpeech(frame),
+  transcribe: ({ audio }) => toText(audio),
+  speak: async ({ text, id }) => (dropped.delete(id) ? null : toSpeech(text)),
+};
+
+self.onmessage = ({ data }) => {
+  if (data.type === "drop") return void dropped.add(data.id); // skip it if it hasn't started
+  // One job at a time, in order: the models share one graphics queue.
+  queue = queue.then(async () => {
+    try {
+      const result = await jobs[data.type](data);
+      self.postMessage({ type: "result", id: data.id, result }, result?.audio ? [result.audio.buffer] : []);
+    } catch (err) {
+      self.postMessage({ type: "failure", id: data.id, message: String(err?.message || err) });
+    }
+  });
+};

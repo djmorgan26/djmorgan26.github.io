@@ -1,0 +1,4 @@
+# Local preview settings, used on top of _config.yml:
+#   bundle exec jekyll serve --config _config.yml,_config.preview.yml
+chatbot_endpoint: "https://ask-david-preview.djmorgan26.workers.dev/chat"
+cloudflare_analytics_token: ""

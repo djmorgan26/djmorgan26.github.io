@@ -28,6 +28,9 @@ social:
 # Leave blank to hide the widget. Set to the deployed Worker's /chat URL.
 chatbot_endpoint: "https://ask-david.djmorgan26.workers.dev/chat"
 
+# Voice for Ask David. Set to false to turn it off; typed chat is unaffected.
+voice_enabled: true
+
 # Cloudflare Web Analytics (privacy-friendly, no cookies, no consent banner).
 # Get a token at https://dash.cloudflare.com/?to=/:account/web-analytics
 # Leave blank to disable. Token is safe to commit (public beacon, not a secret).
@@ -62,6 +65,9 @@ exclude:
   - Gemfile.lock
   - README.md
   - vendor/
+  - worker/
+  - scripts/
+  - _config.preview.yml
   - .bundle/
   - _design-preview.html
   - resume-pdf-source.html

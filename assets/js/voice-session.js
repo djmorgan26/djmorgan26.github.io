@@ -24,6 +24,8 @@ export function correctNames(text) {
 
 /** Did the visitor stop mid-thought ("tell me about, um")? Then wait longer. */
 export function soundsUnfinished(text) {
+  // "What does he work on?" is complete, even though "He works on" is not.
+  if (/\s\S+\s+(to|of|for|with|about|in|on|at|like)\?$/i.test(text.trim())) return false;
   return /(,|\.\.\.|…|-)$|\b(and|or|but|so|because|the|a|an|to|of|for|with|about|in|on|at|is|are|was|his|like|um+|uh+|er+|well|if|that|what|how|who|when|where)[.?!]?$/i.test(text.trim());
 }
 
@@ -95,6 +97,7 @@ export class VoiceSession {
    *   player.play(sound) -> { started: Promise, ended: Promise }
    *   player.quieter() / player.normal() / player.stop() -> fraction of the current sound that played
    *   liveTranscript: false on slow devices, to transcribe only at pauses
+   *   splitFirstSentence: false when speech starts at once anyway
    *   messages: the shared conversation [{ role, content }]
    *   onChange(event): tells the page what to show
    */
@@ -147,7 +150,7 @@ export class VoiceSession {
 
   continueTurn(frame, isSpeech, time) {
     const turn = this.heard;
-    const tooLong = time - turn.began > VOICE.maxTurnSeconds * 1000;
+    const tooLong = turn.endNow || time - turn.began > VOICE.maxTurnSeconds * 1000;
     if (!tooLong) turn.frames.push(frame);
     if (isSpeech && !tooLong) {
       turn.lastSpeech = time;
@@ -160,6 +163,11 @@ export class VoiceSession {
     const early = turn.early;
     if (!early?.done) return;
     if (tooLong || silence >= (soundsUnfinished(early.text) ? VOICE.unfinishedTurnMs : VOICE.endOfTurnMs)) this.finishTurn(turn, early, time);
+  }
+
+  /** The visitor tapped Done instead of waiting for the pause. */
+  finishNow() {
+    if (this.heard) this.heard.endNow = true;
   }
 
   transcribeEarly(turn) {
@@ -232,7 +240,7 @@ export class VoiceSession {
           if (!live()) return;
           this.onChange({ type: "answer", text });
           let phrases = [toSpokenText(text)].filter(Boolean);
-          if (answer.first && phrases.length) {
+          if (this.splitFirstSentence !== false && answer.first && phrases.length) {
             phrases = firstPhrase(phrases[0]);
             answer.first = false;
           }

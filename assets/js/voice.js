@@ -113,8 +113,9 @@ async function deviceVoices() {
   const english = speech.getVoices().filter((v) => /^en/i.test(v.lang));
   const local = english.filter((v) => v.localService);
   if (!local.length) return null;
-  // Phones list novelty voices first, so let the device choose unless a vendor voice could be picked.
-  return { voice: local.find((v) => v.default) || (local.length < english.length ? local[0] : null) };
+  // Phones list novelty voices first, so take a high-quality or default one, or let the device choose.
+  const best = local.find((v) => /premium|enhanced|natural/i.test(`${v.name} ${v.voiceURI}`) && /^en[-_]US/i.test(v.lang));
+  return { voice: best || local.find((v) => v.default) || (local.length < english.length ? local[0] : null) };
 }
 function utterance(text, { voice }) {
   const words = new SpeechSynthesisUtterance(text);
@@ -183,7 +184,7 @@ async function checkDevice() {
 
 function downloadMb({ compact, light }) {
   const { speechDetector, transcriber, speaker, compactSpeaker, lightTranscriber } = VOICE.models;
-  if (light) return speechDetector.megabytes + lightTranscriber.megabytes + VOICE.runtimeMegabytes;
+  if (light) return speechDetector.megabytes + lightTranscriber.megabytes + VOICE.lightRuntimeMegabytes;
   return speechDetector.megabytes + transcriber.megabytes + (compact ? compactSpeaker : speaker).megabytes + VOICE.runtimeMegabytes;
 }
 
@@ -258,6 +259,8 @@ export function createVoice(chat) {
   let hearingBubble, answerBubble, answerText = "";
   let voiceFiles = "";
   let setupMs = {};
+  let screenLock = null;
+  let firstSound = null; // called when the microphone delivers its first sound
   let dropQuestion = false; // the question on screen was abandoned before any answer
   const turns = [];
   const interruptions = [];
@@ -330,7 +333,7 @@ export function createVoice(chat) {
     card(
       `<div class="cb-voice-row"><span class="cb-voice-light" aria-hidden="true"></span>
        <span class="cb-voice-status" role="status">Starting…</span>
-       <button type="button" class="cb-voice-plain" data-do="interrupt" hidden>Interrupt</button>
+       <button type="button" class="cb-voice-plain" data-do="tap" hidden></button>
        <button type="button" class="cb-voice-stop" data-do="stop">Stop voice</button></div>
        <progress max="100" value="0" aria-label="Voice download"></progress>
        <ul class="cb-voice-parts" hidden></ul>
@@ -342,7 +345,6 @@ export function createVoice(chat) {
       stop();
       chat.button.focus();
     };
-    box.querySelector('[data-do="interrupt"]').onclick = () => session?.hush();
     box.querySelector('[data-do="test"]').onclick = speedTest;
     box.querySelector('[data-do="copy"]').onclick = copyResults;
     box.querySelector('[data-do="stop"]').focus();
@@ -378,6 +380,15 @@ export function createVoice(chat) {
     };
   }
 
+  /** Phones: one large button whose job depends on the moment. */
+  function tapButton(label, action) {
+    const button = box.querySelector('[data-do="tap"]');
+    if (!button) return;
+    button.hidden = !label;
+    button.textContent = label || "";
+    button.onclick = action || null;
+  }
+
   // --- starting and stopping ---
   async function start() {
     const mine = ++attempt;
@@ -394,14 +405,25 @@ export function createVoice(chat) {
         window.speechSynthesis.speak(silent);
       }
       context = new AudioContext({ latencyHint: "interactive" });
-      await context.resume();
+      if (device.light) context.resume(); // iPhones may never answer this; listenAgain checks for real sound
+      else await context.resume();
+      keepScreenOn(current);
       status("Waiting for microphone permission…");
       // Ask first, so nobody downloads hundreds of megabytes and then says no.
       (await openMicrophone()).getTracks().forEach((t) => t.stop());
       if (!current()) return;
-      if (!models) await loadModels(current);
+      if (!models) {
+        await loadModels(current).catch(async (err) => {
+          if (!device.light || !current() || err.message === "too_slow") throw err;
+          // Phones drop downloads when the visitor switches app. Finished files are kept, so try once more.
+          await visible();
+          await wait(1000);
+          if (current()) await loadModels(current);
+        });
+      }
+      await visible(); // never open the microphone in the background
       if (!current()) return;
-      await connectMicrophone(current);
+      if (!device.light) await connectMicrophone(current);
       if (!current()) return;
       // Phones can't cancel their own voice from the microphone, so it is off while they speak.
       player = device.light ? new DevicePlayer(device.voices, () => (releaseMicrophone(), audioMode("playback"))) : new Player(context);
@@ -412,6 +434,7 @@ export function createVoice(chat) {
         speak: device.light ? async (text) => ({ text }) : (text) => models.run("speak", { text }),
         dropQueued: () => models.dropSpeech(),
         liveTranscript: !device.light,
+        splitFirstSentence: !device.light,
         resetDetector: () => detector.run("resetDetector"),
         player,
         onChange,
@@ -419,7 +442,8 @@ export function createVoice(chat) {
       chat.messagesEl.setAttribute("aria-live", "off"); // the answer is already being spoken
       box.querySelector(".cb-voice-timing").hidden = false;
       drawTiming();
-      status("Listening. Ask me about David.", "on");
+      if (device.light) await listenAgain();
+      else status(...LABELS.listening);
     } catch (err) {
       if (!current()) return;
       stop();
@@ -458,7 +482,7 @@ export function createVoice(chat) {
         const finished = got >= size * 0.97;
         showPart(model, finished ? "Downloaded" : `${got} of ${size} MB`, !finished);
         const sum = Object.values(loaded).reduce((x, y) => x + y, 0);
-        if (saved || sum >= total - VOICE.runtimeMegabytes - 3) return settingUp("Downloaded. Setting it up on your device…");
+        if (saved || sum >= total - (device.light ? VOICE.lightRuntimeMegabytes : VOICE.runtimeMegabytes) - 3) return settingUp("Downloaded. Setting it up on your device…");
         box.querySelector("progress").value = (sum / total) * 100;
         status(`Downloading the voice: ${Math.round(sum)} of about ${total} MB`);
       }
@@ -476,8 +500,8 @@ export function createVoice(chat) {
         status("The small voice didn't sound right on this device. Getting the full one…");
       }
     };
-    const newDetector = new SpeechWorker("detector", onNews);
-    const newModels = new SpeechWorker("models", onNews);
+    const newModels = new SpeechWorker(device.light ? "light" : "models", onNews);
+    const newDetector = device.light ? newModels : new SpeechWorker("detector", onNews);
     detector = newDetector;
     models = newModels;
     if (saved) settingUp("");
@@ -500,6 +524,32 @@ export function createVoice(chat) {
   function openMicrophone() {
     // Echo cancellation stops the assistant from hearing itself through the speakers.
     return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  }
+
+  const visible = async () => {
+    while (document.hidden) await new Promise((r) => document.addEventListener("visibilitychange", r, { once: true }));
+  };
+
+  /** A phone that locks itself mid-answer would end the conversation. */
+  async function keepScreenOn(current) {
+    if (!device.light) return;
+    const lock = await navigator.wakeLock?.request("screen").catch(() => null);
+    if (current()) screenLock = lock;
+    else lock?.release();
+  }
+
+  /** A short, quiet tone: your turn. Useful when not looking at the screen. */
+  function chime() {
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    const now = context.currentTime;
+    tone.frequency.setValueAtTime(660, now);
+    tone.frequency.setValueAtTime(880, now + 0.07);
+    volume.gain.setValueAtTime(0.05, now);
+    volume.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    tone.connect(volume).connect(context.destination);
+    tone.start(now);
+    tone.stop(now + 0.2);
   }
 
   /** Tells Safari what the sound is for, so answers use the loudspeaker at full volume. */
@@ -525,26 +575,44 @@ export function createVoice(chat) {
       context.microphoneReady = true;
     }
     microphone = new AudioWorkletNode(context, "microphone", { numberOfOutputs: 0 });
-    microphone.port.onmessage = ({ data }) => testing || hear(data);
+    microphone.port.onmessage = ({ data }) => {
+      firstSound?.(true);
+      firstSound = null;
+      if (!testing) hear(data);
+    };
     microphone.source = context.createMediaStreamSource(stream);
     microphone.source.connect(microphone);
   }
 
-  /** Phones: the answer is over, so open the microphone again. */
-  async function listenAgain() {
+  /**
+   * Phones: open the microphone, at the start and after every answer. "Listening"
+   * appears only once sound really arrives. If the phone blocks it, one tap
+   * starts over with fresh audio, because phones trust taps.
+   */
+  async function listenAgain({ fresh = false } = {}) {
     const mine = attempt;
     const current = () => mine === attempt && running;
     status("One moment…");
+    tapButton();
     try {
+      if (fresh) {
+        context.close().catch(() => {});
+        context = new AudioContext({ latencyHint: "interactive" });
+      }
+      context.resume();
       await connectMicrophone(current);
       if (!current()) return;
-      await context.resume();
-      if (session?.state === "listening") status(...LABELS.listening);
+      const heard = new Promise((r) => (firstSound = r));
+      if (!(await Promise.race([heard, wait(VOICE.microphoneTimeoutMs)]))) throw new Error("microphone_silent");
+      if (!current() || session?.state !== "listening") return;
+      status(...LABELS.listening);
+      chime();
     } catch (err) {
       if (!current()) return;
-      console.warn("The microphone did not reopen:", err);
-      stop();
-      offerDeviceVoice("The microphone didn't come back. Select it again to continue.");
+      console.warn("The microphone did not open:", err);
+      releaseMicrophone();
+      status("Your phone paused the microphone.");
+      tapButton("Keep talking", () => listenAgain({ fresh: true }));
     }
   }
 
@@ -572,6 +640,8 @@ export function createVoice(chat) {
     running = testing = false;
     releaseMicrophone();
     session?.stop();
+    screenLock?.release().catch(() => {});
+    screenLock = null;
     context?.close().catch(() => {});
     if (!session && models) {
       // Stopped mid-download: end it now. Finished files stay cached.
@@ -599,8 +669,10 @@ export function createVoice(chat) {
     if (e.type === "state" && LABELS[e.state]) {
       status(...LABELS[e.state]);
       if (device.light && running) {
-        box.querySelector('[data-do="interrupt"]').hidden = e.state !== "speaking";
-        if (e.state === "speaking") status("Speaking.", "on speaking");
+        if (e.state === "speaking") status("Speaking", "on speaking");
+        if (e.state === "speaking") tapButton("Interrupt", () => session.hush());
+        else if (e.state === "hearing") tapButton("Done", () => (session.finishNow(), tapButton()));
+        else tapButton();
         if (e.state === "listening" && !stream) listenAgain();
       }
     }
@@ -706,6 +778,6 @@ export function createVoice(chat) {
   }
 
   window.addEventListener("pagehide", stop);
-  document.addEventListener("visibilitychange", () => document.hidden && device?.light && stop()); // never keep a phone's microphone in the background
+  document.addEventListener("visibilitychange", () => document.hidden && device?.light && session && stop()); // a phone's microphone never stays on in the background; a download may continue
   return { open, stop, readAloud, results, hush: () => (window.speechSynthesis?.cancel(), session?.hush()) };
 }

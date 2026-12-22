@@ -75,4 +75,6 @@ On an iPhone (Safari) and an Android phone (Chrome), on the live site, because p
 - [ ] Ask three questions in a row. Each answer is loud enough and comes from the loudspeaker.
 - [ ] It doesn't ask for the microphone again after every answer.
 - [ ] Tap Interrupt while it talks: it stops and listens.
+- [ ] Tap Done right after a question: it answers without waiting for the pause.
+- [ ] Switch to another app during the first download, then come back: it finishes.
 - [ ] Switch to another app: the microphone indicator goes off.

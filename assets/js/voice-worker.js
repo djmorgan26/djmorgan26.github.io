@@ -2,7 +2,8 @@
    Ask David voice: runs the speech models off the main thread.
    voice.js starts it twice: once as "detector" (is someone talking?) and
    once as "models" (speech to text, text to speech), so a long sentence being
-   generated never delays noticing an interruption.
+   generated never delays noticing an interruption. On phones, one worker named
+   "light" does both jobs to save memory: nothing is generated there.
    Audio comes in and goes out as messages. This file makes no request with it.
    ============================================================ */
 import { AutoModel, AutoTokenizer, KokoroTTS, StyleTextToSpeech2Model, Tensor, env, pipeline } from "./voice-models.js";
@@ -10,6 +11,12 @@ import { VOICE } from "./ask-david-config.js";
 import { correctNames, sameWords } from "./voice-session.js";
 
 env.allowLocalModels = false;
+if (self.name === "light") {
+  // The default engine includes graphics support. Safari's engine needs gigabytes to
+  // compile it, which closes the page on an iPhone. The plain one is also half the size.
+  const engine = env.backends.onnx.wasm;
+  engine.wasmPaths = { mjs: engine.wasmPaths.mjs.replace(".asyncify", ""), wasm: engine.wasmPaths.wasm.replace(".asyncify", "") };
+}
 const { speechDetector, transcriber, speaker, compactSpeaker, lightTranscriber } = VOICE.models;
 
 let detector, detectorState, detectorContext;

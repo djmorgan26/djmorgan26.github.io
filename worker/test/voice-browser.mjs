@@ -294,7 +294,7 @@ const tests = {
     const t = await open({ ...PHONE, gpu: false, deviceVoiceMs: 700, delay: 600 });
     await t.page.click(".cb-mic");
     await t.page.waitForSelector("[data-do=start]");
-    assert.match(await t.page.locator(".cb-voice").innerText(), /device's built-in voice[^]*about 92 MB/);
+    assert.match(await t.page.locator(".cb-voice").innerText(), /device's built-in voice[^]*about 79 MB/);
     await t.page.click("[data-do=start]");
     await t.page.locator(`[data-model="${transcriber.id}"]`).getByText("30 of 63 MB").waitFor();
     assert.ok(await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -305,7 +305,9 @@ const tests = {
     const said = await t.page.evaluate(() => window.said);
     assert.deepEqual(said.map((x) => x.text), ["David works at AT&T.", "He builds platforms for engineers."]);
     assert.ok(said.every((x) => !x.micOpen), "the microphone was open while the phone spoke");
-    await say(t.page); // and a second question still works
+    await t.page.evaluate(() => window.talk(true)); // a second question, ended with a tap instead of a pause
+    await t.page.waitForTimeout(700);
+    await t.page.getByText("Done", { exact: true }).click();
     await state(t.page, "^Speaking");
     assert.equal(t.asked.length, 2);
     return t;
@@ -316,13 +318,41 @@ const tests = {
     await say(t.page);
     await state(t.page, "^Speaking");
     await t.page.waitForTimeout(800);
-    await t.page.click("[data-do=interrupt]");
+    await t.page.click("[data-do=tap]");
     await state(t.page, "^Listening. Ask");
     const heard = await t.page.locator(".cb-msg:has(.cb-cut)").innerText();
     assert.ok(/^David/.test(heard) && !/platforms/.test(heard), heard);
     assert.equal(await t.page.evaluate(() => window.said.length), 1);
     await t.page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true }); document.dispatchEvent(new Event("visibilitychange")); });
     assert.equal(await t.page.evaluate(() => window.micTracks.filter((x) => x.readyState === "live").length), 0);
+    return t;
+  },
+  "if a phone blocks the microphone after an answer, one tap brings it back": async () => {
+    const t = await open({ ...PHONE, gpu: false, deviceVoiceMs: 500 });
+    await startVoice(t);
+    await t.page.evaluate(() => {
+      const real = navigator.mediaDevices.getUserMedia;
+      navigator.mediaDevices.getUserMedia = async () => { navigator.mediaDevices.getUserMedia = real; throw new DOMException("tap needed", "NotAllowedError"); };
+    });
+    await say(t.page);
+    await state(t.page, "^Your phone paused the microphone");
+    await t.page.getByText("Keep talking").click();
+    await state(t.page, "^Listening. Ask");
+    await say(t.page);
+    await state(t.page, "^Speaking");
+    return t;
+  },
+  "switching app during a phone download doesn't cancel it or open the microphone": async () => {
+    const t = await open({ ...PHONE, gpu: false, deviceVoiceMs: 500, delay: 600 });
+    const hide = (on) => t.page.evaluate((on) => { Object.defineProperty(document, "hidden", { value: on, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, on);
+    await t.page.click(".cb-mic");
+    await t.page.click("[data-do=start]");
+    await state(t.page, "^Downloading");
+    await hide(true);
+    await t.page.waitForTimeout(1000);
+    assert.equal(await t.page.evaluate(() => window.micTracks.filter((x) => x.readyState === "live").length), 0);
+    await hide(false);
+    await state(t.page, "^Listening. Ask");
     return t;
   },
   "models that fail, or run too slowly, fall back to text": async () => {

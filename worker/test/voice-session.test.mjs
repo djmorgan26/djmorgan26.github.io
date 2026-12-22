@@ -77,6 +77,14 @@ test("an unfinished sentence gets a longer pause", async () => {
   assert.equal(t.asked.length, 1);
 });
 
+test("a question that ends in a small word is answered without the longer pause", async () => {
+  for (const complete of ["What does David work on?", "What's his newest paper about?", "Who does he work with?"]) assert.ok(!soundsUnfinished(complete), complete);
+  for (const partial of ["Tell me about", "What about the", "What is his", "He works on", "What is the?", "So, about?"]) assert.ok(soundsUnfinished(partial), partial);
+  const t = setup({ says: ["What does David work on?"] });
+  await t.talk(1000); await t.quiet(VOICE.endOfTurnMs + 100);
+  assert.equal(t.asked.length, 1);
+});
+
 test("carrying on after the pause joins both halves into one question", async () => {
   const t = setup({ says: ["What did he build?", "At AT&T I mean."], askHangs: true });
   await t.talk(600); await t.quiet(900);

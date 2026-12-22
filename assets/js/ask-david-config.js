@@ -81,6 +81,8 @@ export const VOICE = {
     lightTranscriber: { files: "int8", megabytes: 63 },
   },
   runtimeMegabytes: 27,
+  lightRuntimeMegabytes: 14, // phones use the plain engine, without graphics support
+  microphoneTimeoutMs: 2500, // no sound at all by then: ask for a tap
   soundCheck: "Hello, I can tell you about David and his work.", // spoken silently, then transcribed, before first use
   // Names the transcriber mishears, corrected before the question is sent.
   nameCorrections: [

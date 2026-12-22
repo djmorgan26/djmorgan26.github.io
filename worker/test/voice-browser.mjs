@@ -20,7 +20,7 @@ const page_ = (voice) => `<!doctype html><html lang="en"><head><title>t</title><
 const FAKE_WORKER = `
 self.onmessage = async ({ data }) => {
   const reply = (result) => self.postMessage({ type: "result", id: data.id, result });
-  if (data.type === "loadModels" && self.name === "models" && FAIL) return self.postMessage({ type: "failure", id: data.id, message: "gpu lost" });
+  if (data.type === "loadModels" && self.name === "models" && FAIL) return self.postMessage({ type: "failure", id: data.id, message: FAIL });
   if (data.type === "loadLight") { for (const model of Object.keys(LOADED)) self.postMessage({ type: "progress", model, loadedMb: 30 }); return setTimeout(() => reply({ voiceFiles: "light", slowness: SLOWNESS }), DELAY); }
   if (data.type === "loadModels") { for (const [model, loadedMb] of Object.entries(LOADED)) self.postMessage({ type: "progress", model, loadedMb }); if (TESTING) self.postMessage({ type: "testing" }); if (CLEARER) { self.postMessage({ type: "fullVoice" }); self.postMessage({ type: "progress", model: Object.keys(LOADED).at(-1), loadedMb: CLEARER }); } return setTimeout(() => reply({ voiceFiles: "fake", slowness: SLOWNESS }), DELAY); }
   if (data.type === "detect") return reply(Math.max(...data.frame) > 0.05 ? 0.95 : 0.01);
@@ -60,7 +60,7 @@ const fakeDeviceVoice = (ms) => {
   Object.defineProperty(window, "speechSynthesis", { value: speech });
 };
 
-async function open({ path = "/", mic = "allowed", loadedMb = { [transcriber.id]: 50 }, modelTesting = false, clearer = null, deviceVoiceMs = 0, gpu = true, fail = false, slowness = 0.1, delay = 50, heard = "What does David do?", testing = true, answer, ...options } = {}) {
+async function open({ path = "/", mic = "allowed", loadedMb = { [transcriber.id]: 50 }, modelTesting = false, clearer = null, deviceVoiceMs = 0, gpu = true, fail = "", failTimes = Infinity, slowness = 0.1, delay = 50, heard = "What does David do?", testing = true, answer, ...options } = {}) {
   const context = await browser.newContext(options);
   await context.addInitScript(({ mic, gpu, testing, clearer }) => {
     if (testing) window.askDavidVoiceTest = { device: "fake" };
@@ -85,8 +85,9 @@ async function open({ path = "/", mic = "allowed", loadedMb = { [transcriber.id]
   const page = await context.newPage();
   const requests = [];
   const asked = [];
+  let workers = 0; // two start for each attempt
   page.on("request", (r) => requests.push(new URL(r.url()).pathname));
-  await context.route("**/voice-worker.js", (r) => r.fulfill({ contentType: "text/javascript", body: `const FAIL=${fail}, SLOWNESS=${slowness}, DELAY=${delay}, LOADED=${JSON.stringify(loadedMb)}, TESTING=${modelTesting}, CLEARER=${clearer}, HEARD=${JSON.stringify(heard)};${FAKE_WORKER}` }));
+  await context.route("**/voice-worker.js", (r) => r.fulfill({ contentType: "text/javascript", body: `const FAIL=${JSON.stringify(workers++ < failTimes * 2 ? fail : "")}, SLOWNESS=${slowness}, DELAY=${delay}, LOADED=${JSON.stringify(loadedMb)}, TESTING=${modelTesting}, CLEARER=${clearer}, HEARD=${JSON.stringify(heard)};${FAKE_WORKER}` }));
   await context.route("**/chat", (r) => {
     asked.push(r.request().postDataJSON());
     if (answer) return r.fulfill(answer);
@@ -355,8 +356,22 @@ const tests = {
     await state(t.page, "^Listening. Ask");
     return t;
   },
+  "a download the host refuses is tried again, then explained": async () => {
+    const t = await open({ fail: 'Error (429) occurred while trying to load file: "x"', failTimes: 1 });
+    await t.page.click(".cb-mic");
+    await t.page.click("[data-do=start]");
+    await state(t.page, "^The download was interrupted");
+    await state(t.page, "^Listening");
+    await t.context.close();
+    const down = await open({ fail: "Failed to fetch" });
+    await down.page.click(".cb-mic");
+    await down.page.click("[data-do=start]");
+    await down.page.getByText("download isn't available right now").waitFor();
+    await typedChatWorks(down);
+    return down;
+  },
   "models that fail, or run too slowly, fall back to text": async () => {
-    const broken = await open({ fail: true });
+    const broken = await open({ fail: "gpu lost" });
     await broken.page.click(".cb-mic");
     await broken.page.click("[data-do=start]");
     await broken.page.getByText("Voice couldn't start on this device").waitFor();

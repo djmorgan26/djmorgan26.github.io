@@ -244,6 +244,7 @@ async function askService(endpoint, messages, { signal, onFirstWords, onSentence
   }
 }
 
+const DOWNLOAD_FAILED = /fetch|load failed|load file|network/i; // each browser words it differently
 const rank = (values, share) => [...values].sort((a, b) => a - b)[Math.max(0, Math.ceil(values.length * share) - 1)];
 const seconds = (ms) => (ms === undefined ? "–" : (ms / 1000).toFixed(2) + " s");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -412,14 +413,17 @@ export function createVoice(chat) {
       // Ask first, so nobody downloads hundreds of megabytes and then says no.
       (await openMicrophone()).getTracks().forEach((t) => t.stop());
       if (!current()) return;
-      if (!models) {
-        await loadModels(current).catch(async (err) => {
-          if (!device.light || !current() || err.message === "too_slow") throw err;
-          // Phones drop downloads when the visitor switches app. Finished files are kept, so try once more.
+      for (const pause of [...VOICE.downloadRetrySeconds, null]) {
+        if (models || !current()) break;
+        try {
+          await loadModels(current);
+        } catch (err) {
+          // Busy host, weak signal, or a phone that switched app. Finished files are kept.
+          if (pause === null || !DOWNLOAD_FAILED.test(err.message) || !current()) throw err;
+          status("The download was interrupted. Trying again…");
           await visible();
-          await wait(1000);
-          if (current()) await loadModels(current);
-        });
+          await wait(pause * 1000);
+        }
       }
       await visible(); // never open the microphone in the background
       if (!current()) return;
@@ -454,7 +458,9 @@ export function createVoice(chat) {
           ? "Voice needs your microphone. You can allow it in your browser's site settings."
           : err.message === "too_slow"
             ? "This device is too slow for a smooth voice conversation."
-            : "Voice couldn't start on this device."
+            : DOWNLOAD_FAILED.test(err.message)
+              ? "The voice download isn't available right now. Please try again in a few minutes."
+              : "Voice couldn't start on this device."
       );
     }
   }

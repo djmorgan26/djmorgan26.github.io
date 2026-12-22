@@ -82,6 +82,7 @@ export const VOICE = {
   },
   runtimeMegabytes: 27,
   lightRuntimeMegabytes: 14, // phones use the plain engine, without graphics support
+  downloadRetrySeconds: [2, 6, 15], // the model host sometimes answers "too many requests"
   microphoneTimeoutMs: 2500, // no sound at all by then: ask for a tap
   soundCheck: "Hello, I can tell you about David and his work.", // spoken silently, then transcribed, before first use
   // Names the transcriber mishears, corrected before the question is sent.

@@ -66,10 +66,14 @@ export const LIMITS = {
 export const VOICE = {
   // Pinned to exact commits, so a changed upload can never reach a visitor.
   // `files` picks the variant. Sizes are what the visitor downloads once, in MB.
+  // `job` and `does` are shown while it downloads.
   models: {
-    speechDetector: { id: "onnx-community/silero-vad", revision: "e71cae966052b992a7eca6b17738916ce0eca4ec", files: "fp32", megabytes: 2 },
-    transcriber: { id: "onnx-community/moonshine-base-ONNX", revision: "b1e9b6aae3c3c7298f10c3798393fdf38e8fbbad", files: "q4", megabytes: 98 },
-    speaker: { id: "onnx-community/Kokoro-82M-v1.0-ONNX", revision: "1939ad2a8e416c0acfeecc08a694d14ef25f2231", files: "fp32", megabytes: 326 },
+    speechDetector: { id: "onnx-community/silero-vad", revision: "e71cae966052b992a7eca6b17738916ce0eca4ec", files: "fp32", megabytes: 2,
+      name: "Silero", job: "Hearing you", does: "Notices when you start and stop talking." },
+    transcriber: { id: "onnx-community/moonshine-base-ONNX", revision: "b1e9b6aae3c3c7298f10c3798393fdf38e8fbbad", files: "q4", megabytes: 98,
+      name: "Moonshine", job: "Understanding you", does: "Turns your speech into text, on your computer." },
+    speaker: { id: "onnx-community/Kokoro-82M-v1.0-ONNX", revision: "1939ad2a8e416c0acfeecc08a694d14ef25f2231", files: "fp32", megabytes: 326,
+      name: "Kokoro", job: "Talking back", does: "Reads each answer aloud in a stock voice." },
     // Half the size. Used where the graphics chip supports it and the sound check passes.
     compactSpeaker: { files: "fp16", megabytes: 163 },
   },

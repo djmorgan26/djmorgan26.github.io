@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { VOICE } from "../../assets/js/ask-david-config.js";
+const { speechDetector, transcriber, speaker } = VOICE.models;
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const page_ = (voice) => `<!doctype html><html lang="en"><head><title>t</title><link rel="stylesheet" href="/assets/css/main.css"><link rel="stylesheet" href="/assets/css/chatbot.css"></head>
@@ -20,7 +21,7 @@ const FAKE_WORKER = `
 self.onmessage = async ({ data }) => {
   const reply = (result) => self.postMessage({ type: "result", id: data.id, result });
   if (data.type === "loadModels" && self.name === "models" && FAIL) return self.postMessage({ type: "failure", id: data.id, message: "gpu lost" });
-  if (data.type === "loadModels") { self.postMessage({ type: "progress", loadedMb: LOADED }); return setTimeout(() => reply({ voiceFiles: "fake", slowness: SLOWNESS }), DELAY); }
+  if (data.type === "loadModels") { for (const [model, loadedMb] of Object.entries(LOADED)) self.postMessage({ type: "progress", model, loadedMb }); if (TESTING) self.postMessage({ type: "testing" }); if (CLEARER) { self.postMessage({ type: "fullVoice" }); self.postMessage({ type: "progress", model: Object.keys(LOADED).at(-1), loadedMb: CLEARER }); } return setTimeout(() => reply({ voiceFiles: "fake", slowness: SLOWNESS }), DELAY); }
   if (data.type === "detect") return reply(Math.max(...data.frame) > 0.05 ? 0.95 : 0.01);
   if (data.type === "transcribe") return reply(HEARD);
   if (data.type === "speak") return reply({ audio: new Float32Array(24000 * 3).fill(0.01), rate: 24000 });
@@ -38,11 +39,11 @@ await new Promise((r) => server.listen(0, r));
 const base = `http://localhost:${server.address().port}`;
 const browser = await chromium.launch();
 
-async function open({ path = "/", mic = "allowed", loadedMb = 100, gpu = true, fail = false, slowness = 0.1, delay = 50, heard = "What does David do?", testing = true, answer, ...options } = {}) {
+async function open({ path = "/", mic = "allowed", loadedMb = { [transcriber.id]: 50 }, modelTesting = false, clearer = null, gpu = true, fail = false, slowness = 0.1, delay = 50, heard = "What does David do?", testing = true, answer, ...options } = {}) {
   const context = await browser.newContext(options);
-  await context.addInitScript(({ mic, gpu, testing }) => {
+  await context.addInitScript(({ mic, gpu, testing, clearer }) => {
     if (testing) window.askDavidVoiceTest = { device: "fake" };
-    Object.defineProperty(navigator, "gpu", { value: gpu ? { requestAdapter: async () => ({ features: new Set(), info: { vendor: "fake" } }) } : undefined });
+    Object.defineProperty(navigator, "gpu", { value: gpu ? { requestAdapter: async () => ({ features: new Set(clearer ? ["shader-f16"] : []), info: { vendor: "fake" } }) } : undefined });
     window.micTracks = [];
     window.micRequests = 0;
     navigator.mediaDevices.getUserMedia = async () => {
@@ -58,12 +59,12 @@ async function open({ path = "/", mic = "allowed", loadedMb = 100, gpu = true, f
       window.micTracks.push(...out.stream.getTracks());
       return out.stream;
     };
-  }, { mic, gpu, testing });
+  }, { mic, gpu, testing, clearer });
   const page = await context.newPage();
   const requests = [];
   const asked = [];
   page.on("request", (r) => requests.push(new URL(r.url()).pathname));
-  await context.route("**/voice-worker.js", (r) => r.fulfill({ contentType: "text/javascript", body: `const FAIL=${fail}, SLOWNESS=${slowness}, DELAY=${delay}, LOADED=${loadedMb}, HEARD=${JSON.stringify(heard)};${FAKE_WORKER}` }));
+  await context.route("**/voice-worker.js", (r) => r.fulfill({ contentType: "text/javascript", body: `const FAIL=${fail}, SLOWNESS=${slowness}, DELAY=${delay}, LOADED=${JSON.stringify(loadedMb)}, TESTING=${modelTesting}, CLEARER=${clearer}, HEARD=${JSON.stringify(heard)};${FAKE_WORKER}` }));
   await context.route("**/chat", (r) => {
     asked.push(r.request().postDataJSON());
     if (answer) return r.fulfill(answer);
@@ -195,11 +196,36 @@ const tests = {
     await state(t.page, "^Listening");
     return t;
   },
-  "after the download, the wait is explained instead of sitting at 100%": async () => {
-    const t = await open({ delay: 1500, loadedMb: 440 });
+  "the download shows what each speech model does and how far along it is": async () => {
+    const t = await open({ delay: 1500, viewport: { width: 1200, height: 700 } });
     await t.page.click(".cb-mic");
     await t.page.click("[data-do=start]");
-    await state(t.page, "^Downloaded. Setting it up");
+    await state(t.page, "^Downloading");
+    const part = (m) => t.page.locator(`[data-model="${m.id}"]`);
+    for (const m of [speechDetector, transcriber, speaker]) assert.match(await part(m).innerText(), new RegExp(`${m.job}[^]*${m.name}`));
+    assert.match(await part(transcriber).innerText(), /50 of 98 MB/);
+    assert.match(await part(speaker).innerText(), /326 MB/);
+    await part(speechDetector).getByText("Ready").waitFor();
+    assert.ok(await t.page.locator("[data-do=stop]").isVisible());
+    await state(t.page, "^Listening");
+    assert.ok(await t.page.locator(".cb-voice-parts").isHidden());
+    return t;
+  },
+  "a second download, for a clearer voice, is explained and counted": async () => {
+    const t = await open({ delay: 1500, loadedMb: { [transcriber.id]: 98, [speaker.id]: 163 }, modelTesting: true, clearer: 263 });
+    await t.page.click(".cb-mic");
+    await t.page.click("[data-do=start]");
+    await t.page.locator(`[data-model="${speaker.id}"]`).getByText("100 of 326 MB").waitFor();
+    await state(t.page, "^Downloading the voice: 361 of about 616 MB");
+    assert.ok(await t.page.locator(".cb-voice progress").getAttribute("value"));
+    await state(t.page, "^Listening");
+    return t;
+  },
+  "after the download, the wait is explained instead of sitting at 100%": async () => {
+    const t = await open({ delay: 1500, loadedMb: { [transcriber.id]: 98, [speaker.id]: 326 }, modelTesting: true });
+    await t.page.click(".cb-mic");
+    await t.page.click("[data-do=start]");
+    await state(t.page, "^Testing: it silently says");
     assert.equal(await t.page.locator(".cb-voice progress").getAttribute("value"), null);
     await state(t.page, "^Listening");
     return t;

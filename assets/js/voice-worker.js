@@ -17,12 +17,13 @@ let transcribe, voice;
 const dropped = new Set(); // speech requests that were interrupted
 let queue = Promise.resolve();
 
-/** Adds up progress over all files, because each arrives separately. */
+/** Adds up each model's files, because they arrive separately. */
 const files = new Map();
 function onProgress(p) {
   if (p.status !== "progress") return;
-  files.set(p.name + p.file, p.loaded);
-  self.postMessage({ type: "progress", loadedMb: [...files.values()].reduce((a, b) => a + b, 0) / 1e6 });
+  files.set(`${p.name} ${p.file}`, p.loaded);
+  const loaded = [...files].filter(([file]) => file.startsWith(`${p.name} `)).reduce((sum, [, bytes]) => sum + bytes, 0);
+  self.postMessage({ type: "progress", model: p.name, loadedMb: loaded / 1e6 });
 }
 
 async function loadDetector() {
@@ -93,6 +94,7 @@ async function loadModels({ compact, device, saved }) {
   let used = saved || (compact ? compactSpeaker.files : speaker.files);
   voice = await loadSpeaker(used, device);
   mark("speaker");
+  self.postMessage({ type: "testing" });
   let clear = await soundCheck(); // even with saved files: it warms up both models
   mark("soundCheck");
   if (!clear && used !== speaker.files) {
@@ -101,6 +103,7 @@ async function loadModels({ compact, device, saved }) {
     await voice.model.dispose();
     used = speaker.files;
     voice = await loadSpeaker(used, device);
+    self.postMessage({ type: "testing" });
     clear = await soundCheck();
     mark("fullVoice");
   }

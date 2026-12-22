@@ -32,13 +32,12 @@ registerProcessor("microphone", class extends AudioWorkletProcessor {
 
 /** A worker whose jobs return promises. */
 class SpeechWorker {
-  constructor(name, onProgress, onFullVoice) {
+  constructor(name, onNews) {
     this.worker = new Worker(new URL("./voice-worker.js", import.meta.url), { type: "module", name });
     this.waiting = new Map();
     this.nextId = 1;
     this.worker.onmessage = ({ data }) => {
-      if (data.type === "progress") return onProgress?.(data.loadedMb);
-      if (data.type === "fullVoice") return onFullVoice?.();
+      if (data.id === undefined) return onNews(data); // download progress and setup steps
       const job = this.waiting.get(data.id);
       this.waiting.delete(data.id);
       if (data.type === "failure") job?.reject(new Error(data.message));
@@ -133,7 +132,7 @@ function downloadMb(compact) {
  * holds no visitor data. New model versions or a new graphics chip start fresh.
  */
 const READY_NOTE = "/ask-david-voice-ready";
-const readyFor = (device) => JSON.stringify([VOICE.models, device.gpu]);
+const readyFor = (device) => JSON.stringify([Object.values(VOICE.models).map((m) => [m.id, m.revision, m.files]), device.gpu]);
 async function savedVoice(device) {
   const note = await caches.open("ask-david-voice").then((c) => c.match(READY_NOTE)).then((r) => r?.json()).catch(() => null);
   return note?.readyFor === readyFor(device) ? note.voiceFiles : null;
@@ -273,6 +272,7 @@ export function createVoice(chat) {
        <span class="cb-voice-status" role="status">Starting…</span>
        <button type="button" class="cb-voice-stop" data-do="stop">Stop voice</button></div>
        <progress max="100" value="0" aria-label="Voice download"></progress>
+       <ul class="cb-voice-parts" hidden></ul>
        <details class="cb-voice-timing" hidden><summary>Speed of each turn</summary><div data-timing><p>Ask something to see the timing.</p></div>
        <div class="cb-voice-row"><button type="button" class="cb-voice-plain" data-do="test">Run speed test (${VOICE.speedTestQuestions.length} questions)</button>
        <button type="button" class="cb-voice-plain" data-do="copy">Copy results</button></div>
@@ -296,6 +296,23 @@ export function createVoice(chat) {
       (interruptions.length ? ` Slowest stop when interrupted: ${Math.round(Math.max(...interruptions))} ms (target ${VOICE.targets.interruptMs} ms).` : "") +
       `</p><table><thead><tr><th scope="col">Turn</th><th scope="col">Pause noticed</th><th scope="col">Transcribed</th><th scope="col">Model starts</th><th scope="col">First sound</th><th scope="col">Total</th></tr></thead><tbody>` +
       turns.map((t, i) => row(t, i + 1)).slice(-5).join("") + `</tbody></table>`;
+  }
+
+  /** One card for each speech model: what it does, and how far along it is. */
+  function drawParts(sizes) {
+    const { speechDetector, transcriber, speaker } = VOICE.models;
+    const list = box.querySelector(".cb-voice-parts");
+    list.innerHTML = [speechDetector, transcriber, speaker]
+      .map((m) => `<li data-model="${m.id}"><strong>${m.job}</strong> <span>${sizes[m.id]} MB</span><p>${m.does} Model: ${m.name}.</p></li>`)
+      .join("");
+    list.hidden = false;
+    chat.scrollDown();
+    return (id, text, active) => {
+      const part = [...list.children].find((li) => li.dataset.model === id);
+      if (!part) return;
+      part.querySelector("span").textContent = text;
+      part.classList.toggle("on", active);
+    };
   }
 
   // --- starting and stopping ---
@@ -349,28 +366,52 @@ export function createVoice(chat) {
 
   async function loadModels(current) {
     const saved = await savedVoice(device);
+    if (!current()) return;
+    const { speechDetector, transcriber, speaker, compactSpeaker } = VOICE.models;
     let total = downloadMb(device.compact);
-    const settingUp = () => {
+    let fullVoiceMb = 0; // set if the compact voice fails its check here
+    const sizes = { [speechDetector.id]: speechDetector.megabytes, [transcriber.id]: transcriber.megabytes, [speaker.id]: (device.compact ? compactSpeaker : speaker).megabytes };
+    const loaded = {};
+    const showPart = saved ? () => {} : drawParts(sizes);
+    const settingUp = (text) => {
       box.querySelector("progress").removeAttribute("value"); // moving bar: no honest percentage from here
-      status(saved ? "Loading the saved voice…" : "Downloaded. Setting it up on your computer, which can take half a minute…");
+      status(saved ? "Loading the saved voice…" : text);
     };
-    const loaded = { detector: 0, models: 0 };
-    const progress = (part) => (mb) => {
-      loaded[part] = mb;
-      const sum = loaded.detector + loaded.models;
+    const onNews = ({ type, model, loadedMb }) => {
       if (!current()) return;
-      if (saved || sum >= total - VOICE.runtimeMegabytes - 3) return settingUp();
-      box.querySelector("progress").value = (sum / total) * 100;
-      status(`Downloading the voice: ${Math.round(sum)} of about ${total} MB`);
+      if (type === "progress") {
+        loaded[model] = loadedMb;
+        const compactMb = fullVoiceMb && model === speaker.id ? compactSpeaker.megabytes : 0;
+        const size = fullVoiceMb && model === speaker.id ? fullVoiceMb : sizes[model];
+        const got = Math.max(0, Math.round(loadedMb - compactMb));
+        const finished = got >= size * 0.97;
+        showPart(model, finished ? "Downloaded" : `${got} of ${size} MB`, !finished);
+        const sum = Object.values(loaded).reduce((x, y) => x + y, 0);
+        if (saved || sum >= total - VOICE.runtimeMegabytes - 3) return settingUp("Downloaded. Setting it up on your computer…");
+        box.querySelector("progress").value = (sum / total) * 100;
+        status(`Downloading the voice: ${Math.round(sum)} of about ${total} MB`);
+      }
+      if (type === "testing") {
+        showPart(transcriber.id, "Testing", true);
+        showPart(speaker.id, "Testing", true);
+        settingUp("Testing: it silently says a sentence, then checks that it understood itself. This can take half a minute.");
+      }
+      if (type === "fullVoice") {
+        fullVoiceMb = speaker.megabytes;
+        total += fullVoiceMb;
+        showPart(transcriber.id, "Ready", false);
+        showPart(speaker.id, "Getting a clearer version", true);
+        status("The small voice didn't sound right on this computer. Getting the full one…");
+      }
     };
-    const newDetector = new SpeechWorker("detector", progress("detector"));
-    const newModels = new SpeechWorker("models", progress("models"), () => (total += VOICE.models.speaker.megabytes)); // the compact voice failed its check
+    const newDetector = new SpeechWorker("detector", onNews);
+    const newModels = new SpeechWorker("models", onNews);
     detector = newDetector;
     models = newModels;
-    if (saved) settingUp();
+    if (saved) settingUp("");
     else status("Starting the download…");
     try {
-      const [, ready] = await Promise.all([detector.run("loadDetector"), models.run("loadModels", { compact: device.compact, device: device.device, saved })]);
+      const [, ready] = await Promise.all([detector.run("loadDetector").then(() => current() && showPart(speechDetector.id, "Ready", false)), models.run("loadModels", { compact: device.compact, device: device.device, saved })]);
       ({ voiceFiles, setupMs } = ready);
       if (ready.slowness > VOICE.maxSlowness && !window.askDavidVoiceTest) throw new Error("too_slow");
       if (!saved) await rememberVoice(device, voiceFiles);
@@ -381,7 +422,7 @@ export function createVoice(chat) {
       if (models === newModels) models = detector = null;
       throw err;
     }
-    if (current()) box.querySelector("progress").hidden = true;
+    if (current()) box.querySelector("progress").hidden = box.querySelector(".cb-voice-parts").hidden = true;
   }
 
   function openMicrophone() {

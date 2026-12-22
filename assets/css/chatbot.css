@@ -385,6 +385,11 @@
 .cb-voice p { margin: 0 0 8px; }
 .cb-voice a { color: var(--accent-2); }
 .cb-voice progress { width: 100%; margin-top: 8px; accent-color: var(--accent); }
+.cb-voice-parts { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.cb-voice-parts li { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; transition: border-color .2s ease; }
+.cb-voice-parts li.on { border-color: var(--accent); }
+.cb-voice-parts span { float: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cb-voice-parts p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
 .cb-voice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cb-voice-status { flex: 1; min-width: 0; color: var(--ink); }
 .cb-voice-light { width: 10px; height: 10px; border-radius: 999px; background: var(--muted); flex: none; }

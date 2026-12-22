@@ -1,0 +1,40 @@
+{%- comment -%} The drawing on the home page. Colours come from the --obj, --shirt and --spot variables in main.css; motion is in main.css and home.js. {%- endcomment -%}
+<svg id="desk-scene" class="desk-scene" viewBox="0 0 780 620" role="group" aria-label="David standing at his desk. Things on the desk are links.">
+<g class="bo" aria-hidden="true"><circle cx="70" cy="190" r="34" fill="var(--spot-1)"/><circle cx="395" cy="66" r="24" fill="var(--spot-1)" style="animation-delay:-3s"/><circle cx="470" cy="130" r="42" fill="var(--spot-2)" style="animation-delay:-6s"/><circle cx="110" cy="80" r="20" fill="var(--spot-2)" style="animation-delay:-2s"/><circle cx="752" cy="240" r="22" fill="var(--spot-1)" style="animation-delay:-5s"/></g>
+<circle cx="220" cy="126" r="96" fill="var(--moon)"/>
+<ellipse cx="400" cy="598" rx="360" ry="14" fill="var(--bg-soft)"/>
+<!-- desk -->
+<path d="M66 384L52 596" stroke="#b9c0d1" stroke-width="16" stroke-linecap="round"/><path d="M92 384L106 596" stroke="#cfd5e2" stroke-width="16" stroke-linecap="round"/>
+<rect x="556" y="396" width="164" height="200" fill="#dfe3ec"/><rect x="556" y="396" width="26" height="200" fill="#c5cbda"/><g fill="#eef0f4"><rect x="594" y="414" width="114" height="50" rx="4"/><rect x="594" y="474" width="114" height="50" rx="4"/><rect x="594" y="534" width="114" height="50" rx="4"/></g><g fill="var(--obj)"><rect x="632" y="434" width="38" height="7" rx="3.5"/><rect x="632" y="494" width="38" height="7" rx="3.5"/><rect x="632" y="554" width="38" height="7" rx="3.5"/></g>
+<rect x="24" y="374" width="732" height="24" rx="5" fill="#eef0f4"/><rect x="24" y="388" width="732" height="10" rx="5" fill="#c5cbda"/>
+<!-- shelf + robot -->
+<rect x="560" y="182" width="190" height="11" rx="4" fill="#c5cbda"/>
+<a href="#work-urfmp" aria-label="Robot arm: see the robot fleet project"><g class="lift"><rect x="590" y="20" width="150" height="214" fill="transparent"/><rect class="hl" x="627" y="164" width="56" height="18" rx="4" fill="var(--obj)"/><g class="a1"><path d="M655 158V112" stroke="#f59a4c" stroke-width="18" stroke-linecap="round"/><g class="a2"><path d="M655 112L698 90" stroke="#f59a4c" stroke-width="14" stroke-linecap="round"/><path d="M698 90l14 -8M698 90l12 12" stroke="var(--obj)" stroke-width="6" stroke-linecap="round"/><circle cx="698" cy="90" r="8" fill="var(--obj)"/></g><circle cx="655" cy="112" r="11" fill="var(--obj)"/></g><circle cx="655" cy="158" r="12" fill="var(--obj)"/><circle cx="655" cy="158" r="5" fill="#fff"/></g><g class="tag" ><rect x="626" y="203" width="116" height="30" rx="6"/><text x="684" y="224">Robot fleet</text></g></a>
+<!-- printer -->
+<a href="#work-printgen" aria-label="3D printer: see PrintGen"><g class="lift"><rect class="hl" x="626" y="262" width="112" height="112" rx="8" fill="var(--obj)"/><rect x="638" y="274" width="88" height="82" rx="3" fill="#f4f6fb"/><rect x="638" y="284" width="88" height="5" fill="var(--obj)"/><g class="ph"><rect x="673" y="279" width="18" height="16" rx="2" fill="#4d5779"/><path d="M677 295h10l-5 7z" fill="#4d5779"/></g><path class="pg" d="M664 354C656 336 676 330 668 306H696C688 330 708 336 700 354Z" fill="#f59a4c"/><rect x="650" y="352" width="64" height="5" rx="2" fill="#4d5779"/><circle cx="726" cy="365" r="3.5" fill="#f59a4c"/></g></a>
+<!-- monitor -->
+<a href="#work-printgen" id="desk-monitor" aria-label="Monitor: open the project on screen"><g class="lift"><path d="M462 340h48l8 30h-64z" fill="var(--obj-2)"/><rect x="438" y="367" width="96" height="8" rx="4" fill="var(--obj)"/><rect class="hl" x="362" y="180" width="248" height="166" rx="11" fill="var(--obj)"/><rect x="373" y="191" width="226" height="134" rx="3" fill="#f4f6fb"/><g id="desk-screen"><text x="388" y="222" font-size="23" font-weight="800" fill="#16245a">PrintGen</text></g></g></a>
+<!-- papers -->
+<a href="#writing" aria-label="Papers: read my writing"><g class="lift"><rect x="20" y="295" width="96" height="79" fill="transparent"/><path class="hl" d="M30 366h84v8H30z" fill="#dfe3ec"/><path d="M36 357h80v9H36z" fill="#fff" stroke="#b9c0d1" stroke-width="1.5"/><path d="M28 348h82v9H28z" fill="#f59a4c"/><path d="M38 339h76v9H38z" fill="#fff" stroke="#b9c0d1" stroke-width="1.5"/></g><g class="tag"><rect x="20" y="295" width="84" height="30" rx="6"/><text x="62" y="316">Writing</text></g></a>
+<!-- David -->
+<g>
+<path d="M172 552v18M270 552v18" stroke="#e5a884" stroke-width="24"/><path d="M151 360H289L294 556H247L222 430L196 556H147Z" fill="#75809f" stroke="#75809f" stroke-width="4" stroke-linejoin="round"/><path d="M222 384V430M156 546H190M253 546H288" stroke="#5c6786" stroke-width="3" stroke-linecap="round"/>
+<path d="M150 566h42q6 0 6 8v14q0 6-7 6h-58q-7 0-6-8 2-14 23-20z" fill="#fff" stroke="var(--obj)" stroke-width="4"/><path d="M128 588h69" stroke="#f59a4c" stroke-width="6"/>
+<g class="tap"><path d="M292 566h-42q-6 0-6 8v14q0 6 7 6h58q7 0 6-8-2-14-23-20z" fill="#fff" stroke="var(--obj)" stroke-width="4"/><path d="M245 588h69" stroke="#f59a4c" stroke-width="6"/></g>
+<g class="up">
+<path d="M154 226L128 300L134 362" fill="none" stroke="#f2bd9c" stroke-width="25" stroke-linecap="round" stroke-linejoin="round"/><path d="M122 368q4-14 22-12 10 4 7 16z" fill="#f2bd9c"/>
+<path d="M150 372Q158 300 148 218Q160 198 198 192H242Q280 198 292 218Q282 300 290 372Q220 386 150 372Z" fill="var(--shirt)"/>
+<path d="M160 222L138 282" stroke="var(--shirt)" stroke-width="42" stroke-linecap="round"/><path d="M162 250Q164 290 160 330" stroke="var(--shirt-2)" stroke-width="3" fill="none" stroke-linecap="round"/>
+<path d="M203 166V200Q220 222 237 200V166Z" fill="#e5a884"/><path d="M196 190L220 216L204 232L184 200Z" fill="var(--shirt-3)"/><path d="M244 190L220 216L236 232L256 200Z" fill="var(--shirt-3)"/><path d="M220 216V256" stroke="var(--shirt-2)" stroke-width="3"/><circle cx="220" cy="238" r="2.6" fill="#fff"/>
+<g id="desk-head"><ellipse cx="178" cy="132" rx="9" ry="13" fill="#e5a884"/><ellipse cx="262" cy="132" rx="9" ry="13" fill="#e5a884"/><path d="M180 100Q180 78 220 78Q260 78 260 100V136Q258 176 220 182Q182 176 180 136Z" fill="#f2bd9c"/>
+<path d="M176 124Q168 94 178 74Q184 54 206 52Q222 40 242 50Q266 54 266 82Q270 104 263 124Q258 116 256 102Q250 92 238 92Q214 98 196 90Q184 98 183 112Q182 120 176 124Z" fill="#2b211e"/><path d="M192 72Q212 58 236 66M206 82Q228 72 250 82" stroke="#4a3a34" stroke-width="3" fill="none" stroke-linecap="round"/>
+<path d="M192 115Q201 109 210 114M230 114Q239 109 248 115" stroke="#2b211e" stroke-width="5" fill="none" stroke-linecap="round"/><g id="desk-eyes"><g class="ey"><circle cx="202" cy="128" r="4.4" fill="#2b211e"/><circle cx="239" cy="128" r="4.4" fill="#2b211e"/></g></g>
+<path d="M220 130Q214 146 222 147" stroke="#d29370" stroke-width="3.4" fill="none" stroke-linecap="round"/><path d="M203 156Q220 172 238 156Q220 161 203 156Z" fill="#fff" stroke="#b56d55" stroke-width="2.6" stroke-linejoin="round"/></g>
+<path d="M280 222L306 290" stroke="var(--shirt)" stroke-width="42" stroke-linecap="round"/><path d="M309 300L262 316" fill="none" stroke="#f2bd9c" stroke-width="25" stroke-linecap="round"/>
+<g><path d="M232 296q-18 0-18 14t18 14" fill="none" stroke="#f59a4c" stroke-width="6"/><path d="M231 288h36v34q0 8-8 8h-20q-8 0-8-8z" fill="#f59a4c"/><path class="st" d="M242 280q-5-8 0-15" stroke="#b9c0d1" stroke-width="3.5" fill="none" stroke-linecap="round"/><path class="st" style="animation-delay:-1.4s" d="M256 280q5-8 0-15" stroke="#b9c0d1" stroke-width="3.5" fill="none" stroke-linecap="round"/></g><path d="M250 304q22-6 26 6t-20 18q-10 0-10-6z" fill="#f2bd9c"/>
+</g></g>
+{%- if site.chatbot_endpoint and site.chatbot_endpoint != "" -%}
+<!-- bubble -->
+<a href="{{ '/ask-david/' | relative_url }}" data-ask-david aria-label="Ask me something"><g class="lift"><path class="hl" d="M298 88H470q10 0 10 10v34q0 10-10 10H318l-26 14 8-18q-10-2-10-12V98q0-10 8-10z" fill="var(--obj)"/><text x="386" y="122" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">Ask me something</text></g></a>
+{%- endif -%}
+</svg>

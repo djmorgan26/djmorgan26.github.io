@@ -15,7 +15,7 @@ export const SITE = {
    and nothing outside it reaches the model. */
 export const APPROVED_CONTENT = {
   pages: [
-    { file: "index.md", url: "/", label: "About page" },
+    { file: "about.md", url: "/about/", label: "About page" },
     { file: "resume.md", url: "/resume/", label: "Resume" },
     { file: "projects.md", url: "/projects/", label: "Projects page" },
   ],

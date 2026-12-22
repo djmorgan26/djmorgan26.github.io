@@ -1,6 +1,6 @@
 /* ============================================================
    Ask David — chatbot widget
-   Matches "Warm Editorial": reuses --bg/--ink/--accent/--line tokens
+   Reuses --bg/--ink/--accent/--line tokens
    and the existing data-theme dark-mode switch. No external deps.
    ============================================================ */
 
@@ -25,6 +25,7 @@
   cursor: pointer;
   padding: 0;
   background: transparent;
+  font-family: inherit;
 }
 
 .cb-launcher-btn {
@@ -67,7 +68,11 @@
   box-shadow: var(--cb-shadow);
   transition: opacity .3s ease, transform .3s var(--cb-ease);
 }
-@media (max-width: 600px) { .cb-launcher-label { display: none; } }
+@media (max-width: 600px) {
+  .cb-launcher { right: 16px; bottom: 16px; }
+  .cb-launcher-label { display: none; }
+  .cb-launcher-btn { width: 50px; height: 50px; }
+}
 
 @keyframes cb-bob {
   0%, 92%, 100% { transform: translateY(0); }
@@ -119,14 +124,14 @@
   background: var(--accent);
   color: var(--bg);
   display: grid; place-items: center;
-  font-family: var(--serif-display);
+  font-family: var(--sans);
   font-weight: 600;
   font-size: 17px;
   flex: none;
 }
 .cb-htext { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
 .cb-title {
-  font-family: var(--serif-display);
+  font-family: var(--sans);
   font-weight: 600;
   font-size: 16px;
   color: var(--ink);
@@ -212,7 +217,7 @@
 }
 .cb-card:hover { border-color: var(--accent); transform: translateY(-1px); }
 .cb-card-title {
-  font-family: var(--serif-display);
+  font-family: var(--sans);
   font-weight: 600;
   font-size: 14.5px;
   color: var(--ink);

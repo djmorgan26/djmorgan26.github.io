@@ -1,7 +1,7 @@
 ---
-layout: home
+layout: writing
 permalink: /writing/
 title: Writing
-hero: "Engineer at the bleeding edge of AI, battle-tested at <em>enterprise</em> scale."
-intro: "I'm David Morgan. I build production AI systems in AT&T's Chief Data Office, plus a steady stream of side projects on my own time. This is where I write about working with agents, and link to the things I've built."
+description: "Essays by David Morgan on working with AI agents, enterprise engineering and measuring what matters."
+intro: "What I've learned from working with agents every day, inside a very large company and on my own time."
 ---

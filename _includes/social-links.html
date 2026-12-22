@@ -1,0 +1,6 @@
+{%- comment -%} Contact icons. Use rss=true or resume=true to add those. {%- endcomment -%}
+<a href="https://github.com/{{ site.github_username }}" aria-label="GitHub" title="GitHub">{% include icon-github.svg %}</a>
+<a href="https://linkedin.com/in/{{ site.linkedin_username }}" aria-label="LinkedIn" title="LinkedIn">{% include icon-linkedin.svg %}</a>
+<a href="mailto:{{ site.email }}" aria-label="Email {{ site.email }}" title="{{ site.email }}">{% include icon-mail.svg %}</a>
+{%- if include.resume %}<a href="{{ '/resume/' | relative_url }}" aria-label="Resume" title="Resume">{% include icon-file.svg %}</a>{% endif -%}
+{%- if include.rss %}<a href="{{ '/feed.xml' | relative_url }}" aria-label="RSS feed" title="RSS feed">{% include icon-rss.svg %}</a>{% endif -%}

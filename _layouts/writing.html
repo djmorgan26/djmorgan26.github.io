@@ -1,0 +1,19 @@
+---
+layout: default
+---
+<div class="page writing">
+  <h1 class="post-headline">{{ page.title }}</h1>
+  {%- if page.intro -%}<p class="page-intro">{{ page.intro }}</p>{%- endif -%}
+  {{ content }}
+  <section class="post-list">
+    {%- for post in site.posts -%}
+    <article class="post-item">
+      <span class="post-date">{{ post.date | date: "%b %-d, %Y" }}</span>
+      <h2 class="post-title"><a href="{{ post.url | relative_url }}">{{ post.title }}</a></h2>
+      <p class="post-excerpt">{{ post.description | default: post.excerpt | strip_html | truncatewords: 45 }}
+        <a class="read-more" href="{{ post.url | relative_url }}" aria-label="Read {{ post.title | escape }}">Read&nbsp;→</a>
+      </p>
+    </article>
+    {%- endfor -%}
+  </section>
+</div>

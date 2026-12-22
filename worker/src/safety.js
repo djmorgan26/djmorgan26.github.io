@@ -96,7 +96,7 @@ export class AnswerChecker {
     this.claims = CLAIMS.filter((claim) => !claim.test(approvedText));
     this.emails = new Set([SITE.contactEmail]);
     this.links = new Set((approvedText.match(/https?:\/\/[^\s)|\],]+|\(\/[^\s)]*\)|(?<=\s)\/\d{4}\/\S+/g) || []).map((l) => l.replace(/[()]|\.$/g, "")));
-    for (const l of ["/", "/resume/", "/projects/", "/writing/", `mailto:${SITE.contactEmail}`]) this.links.add(l);
+    for (const l of ["/", "/about/", "/resume/", "/projects/", "/writing/", `mailto:${SITE.contactEmail}`]) this.links.add(l);
   }
 
   /** Every link must be one the approved text contains. */

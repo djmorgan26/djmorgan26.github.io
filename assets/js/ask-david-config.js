@@ -97,6 +97,7 @@ export const VOICE = {
   unfinishedTurnMs: 1600, // "I was wondering about, um..." gets longer
   liveTranscriptEveryMs: 1200,
   maxTurnSeconds: 28,
+  maxWordsPerSecond: 10, // nobody talks this fast, so the transcriber invented it
   idleStopSeconds: 120, // release the microphone if nobody talks
   firstPhraseCharacters: 60, // speak the first clause early in a long sentence
   maxSlowness: 0.7, // seconds of work per second of speech; slower devices get text chat

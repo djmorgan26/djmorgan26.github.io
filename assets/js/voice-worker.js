@@ -81,25 +81,35 @@ async function soundCheck() {
   return sameWords(heard, VOICE.soundCheck) >= 0.7;
 }
 
-async function loadModels({ compact, device }) {
+/** `saved` names the voice files that already passed the checks on this device. */
+async function loadModels({ compact, device, saved }) {
+  const setupMs = {}; // includes download time; shown in "Copy results"
+  let last = performance.now();
+  const mark = (step) => ((setupMs[step] = Math.round(performance.now() - last)), (last = performance.now()));
   transcribe = await pipeline("automatic-speech-recognition", transcriber.id, {
     revision: transcriber.revision, dtype: transcriber.files, device, progress_callback: onProgress,
   });
-  let used = compact ? compactSpeaker.files : speaker.files;
+  mark("transcriber");
+  let used = saved || (compact ? compactSpeaker.files : speaker.files);
   voice = await loadSpeaker(used, device);
-  let clear = await soundCheck();
-  if (!clear && compact) {
+  mark("speaker");
+  let clear = await soundCheck(); // even with saved files: it warms up both models
+  mark("soundCheck");
+  if (!clear && used !== speaker.files) {
     // Some graphics chips garble the compact voice. Use the full one instead.
+    self.postMessage({ type: "fullVoice" });
     await voice.model.dispose();
     used = speaker.files;
     voice = await loadSpeaker(used, device);
     clear = await soundCheck();
+    mark("fullVoice");
   }
   if (!clear) throw new Error("sound_check_failed");
+  if (saved === used) return { voiceFiles: used, slowness: 0, setupMs }; // speed was checked the first time
   // Speech must be made faster than it is played, or every answer would stutter.
-  const began = performance.now();
   const { audio, rate } = await toSpeech(VOICE.soundCheck);
-  return { voiceFiles: used, slowness: (performance.now() - began) / 1000 / (audio.length / rate) };
+  mark("speedCheck");
+  return { voiceFiles: used, slowness: setupMs.speedCheck / 1000 / (audio.length / rate), setupMs };
 }
 
 const jobs = {

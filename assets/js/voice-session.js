@@ -32,6 +32,14 @@ function isNoise(text) {
   return !/[a-z0-9]/i.test(text) || /^[[(].*[\])]$/.test(text.trim()) || /^(um+|uh+|hm+|mm+|oh|ah)[.,!?]*$/i.test(text.trim());
 }
 
+/** Given music or background noise, they also loop one line, or write far more words than were said. */
+export function soundsInvented(text, speechSeconds) {
+  const words = plainWords(text);
+  if (words.length > Math.max(1, speechSeconds * VOICE.maxWordsPerSecond)) return true;
+  for (let length = 1; length * 3 <= words.length; length++) if (words.every((w, i) => w === words[i % length])) return true;
+  return false;
+}
+
 /** The assistant's own voice, picked up from the speakers. */
 export function isEcho(heard, spoken) {
   const words = plainWords(heard);
@@ -130,7 +138,7 @@ export class VoiceSession {
 
   startTurn(time) {
     if (this.answer) this.interrupt(this.speechBegan);
-    this.heard = { frames: this.recent, lastSpeech: time, began: this.speechBegan, early: null, liveAt: time, liveBusy: false };
+    this.heard = { frames: this.recent, lastSpeech: time, began: this.speechBegan, early: null, liveAt: time, liveBusy: false, speechFrames: this.speechRun };
     this.recent = [];
     this.speechRun = 0;
     this.setState("hearing");
@@ -142,6 +150,7 @@ export class VoiceSession {
     if (!tooLong) turn.frames.push(frame);
     if (isSpeech && !tooLong) {
       turn.lastSpeech = time;
+      turn.speechFrames++;
       turn.early = null; // still going, so an early transcript is out of date
       if (!turn.liveBusy && time - turn.liveAt > VOICE.liveTranscriptEveryMs) this.showLive(turn, time);
     }
@@ -157,7 +166,7 @@ export class VoiceSession {
     this.transcribe(join(turn.frames)).then(
       (text) => {
         Object.assign(early, { done: true, text, finishedAt: this.now() });
-        if (this.heard === turn && turn.early === early && !isNoise(text)) this.onChange({ type: "hearing", text: this.withEarlier(text) });
+        if (this.heard === turn && turn.early === early && !this.notWords(turn, text)) this.onChange({ type: "hearing", text: this.withEarlier(text) });
       },
       (err) => this.fail("transcription", err)
     );
@@ -170,10 +179,14 @@ export class VoiceSession {
     this.transcribe(join(turn.frames)).then(
       (text) => {
         turn.liveBusy = false;
-        if (this.heard === turn && !isNoise(text)) this.onChange({ type: "hearing", text: this.withEarlier(text) });
+        if (this.heard === turn && !this.notWords(turn, text)) this.onChange({ type: "hearing", text: this.withEarlier(text) });
       },
       () => (turn.liveBusy = false) // the final transcript reports real failures
     );
+  }
+
+  notWords(turn, text) {
+    return isNoise(text) || soundsInvented(text, (turn.speechFrames * VOICE.frameSamples) / VOICE.sampleRate);
   }
 
   withEarlier(text) {
@@ -185,7 +198,7 @@ export class VoiceSession {
     this.lastActivity = time;
     this.resetDetector?.();
     const echo = isEcho(early.text, this.lastSpoken);
-    if (isNoise(early.text) || echo) {
+    if (this.notWords(turn, early.text) || echo) {
       this.setState("listening");
       this.onChange({ type: "ignored", echo });
       // A cough shouldn't lose a question that was still waiting for its answer.

@@ -32,12 +32,13 @@ registerProcessor("microphone", class extends AudioWorkletProcessor {
 
 /** A worker whose jobs return promises. */
 class SpeechWorker {
-  constructor(name, onProgress) {
+  constructor(name, onProgress, onFullVoice) {
     this.worker = new Worker(new URL("./voice-worker.js", import.meta.url), { type: "module", name });
     this.waiting = new Map();
     this.nextId = 1;
     this.worker.onmessage = ({ data }) => {
       if (data.type === "progress") return onProgress?.(data.loadedMb);
+      if (data.type === "fullVoice") return onFullVoice?.();
       const job = this.waiting.get(data.id);
       this.waiting.delete(data.id);
       if (data.type === "failure") job?.reject(new Error(data.message));
@@ -126,6 +127,22 @@ function downloadMb(compact) {
   return speechDetector.megabytes + transcriber.megabytes + (compact ? compactSpeaker : speaker).megabytes + VOICE.runtimeMegabytes;
 }
 
+/**
+ * Remembers which voice files passed the checks on this device. The note sits in
+ * the same browser storage as the models, so clearing one clears the other. It
+ * holds no visitor data. New model versions or a new graphics chip start fresh.
+ */
+const READY_NOTE = "/ask-david-voice-ready";
+const readyFor = (device) => JSON.stringify([VOICE.models, device.gpu]);
+async function savedVoice(device) {
+  const note = await caches.open("ask-david-voice").then((c) => c.match(READY_NOTE)).then((r) => r?.json()).catch(() => null);
+  return note?.readyFor === readyFor(device) ? note.voiceFiles : null;
+}
+async function rememberVoice(device, voiceFiles) {
+  const note = Response.json({ readyFor: readyFor(device), voiceFiles });
+  await caches.open("ask-david-voice").then((c) => c.put(READY_NOTE, note)).catch(() => {}); // without it, the card just shows again
+}
+
 /** Reads the answer stream, handing over one sentence at a time. */
 async function askService(endpoint, messages, { signal, onFirstWords, onSentence }) {
   const timer = new AbortController();
@@ -180,6 +197,8 @@ export function createVoice(chat) {
   let reading = false; // device voice reads typed answers aloud
   let hearingBubble, answerBubble, answerText = "";
   let voiceFiles = "";
+  let setupMs = {};
+  let dropQuestion = false; // the question on screen was abandoned before any answer
   const turns = [];
   const interruptions = [];
 
@@ -206,6 +225,8 @@ export function createVoice(chat) {
     if (running) return stop();
     device ||= await checkDevice();
     if (!device.supported) return offerDeviceVoice(device.reason);
+    // Already agreed to and downloaded: go straight to listening.
+    if (models || (await savedVoice(device))) return start();
     const find = card(
       `<p><strong>Talk with Ask David</strong></p>
        <p>An AI with a stock voice, not David's. It runs in your browser: your audio never leaves this device. Your words are sent as text to be answered, and this site doesn't save them.</p>
@@ -327,24 +348,32 @@ export function createVoice(chat) {
   }
 
   async function loadModels(current) {
-    const total = downloadMb(device.compact);
+    const saved = await savedVoice(device);
+    let total = downloadMb(device.compact);
+    const settingUp = () => {
+      box.querySelector("progress").removeAttribute("value"); // moving bar: no honest percentage from here
+      status(saved ? "Loading the saved voice…" : "Downloaded. Setting it up on your computer, which can take half a minute…");
+    };
     const loaded = { detector: 0, models: 0 };
     const progress = (part) => (mb) => {
       loaded[part] = mb;
       const sum = loaded.detector + loaded.models;
       if (!current()) return;
-      box.querySelector("progress").value = Math.min(99, (sum / total) * 100);
-      status(sum < total - VOICE.runtimeMegabytes - 3 ? `Getting the voice ready: ${Math.round(sum)} of about ${total} MB` : "Warming up…");
+      if (saved || sum >= total - VOICE.runtimeMegabytes - 3) return settingUp();
+      box.querySelector("progress").value = (sum / total) * 100;
+      status(`Downloading the voice: ${Math.round(sum)} of about ${total} MB`);
     };
     const newDetector = new SpeechWorker("detector", progress("detector"));
-    const newModels = new SpeechWorker("models", progress("models"));
+    const newModels = new SpeechWorker("models", progress("models"), () => (total += VOICE.models.speaker.megabytes)); // the compact voice failed its check
     detector = newDetector;
     models = newModels;
-    status("Getting the voice ready…");
+    if (saved) settingUp();
+    else status("Starting the download…");
     try {
-      const [, ready] = await Promise.all([detector.run("loadDetector"), models.run("loadModels", { compact: device.compact, device: device.device })]);
-      voiceFiles = ready.voiceFiles;
+      const [, ready] = await Promise.all([detector.run("loadDetector"), models.run("loadModels", { compact: device.compact, device: device.device, saved })]);
+      ({ voiceFiles, setupMs } = ready);
       if (ready.slowness > VOICE.maxSlowness && !window.askDavidVoiceTest) throw new Error("too_slow");
+      if (!saved) await rememberVoice(device, voiceFiles);
     } catch (err) {
       // Finished files stay in the browser's cache, so trying again is quick.
       newDetector.close();
@@ -431,6 +460,7 @@ export function createVoice(chat) {
       if (e.echo) status("I heard my own voice. Headphones will help.", "on");
     }
     if (e.type === "question") {
+      dropQuestion = false;
       hearingBubble ||= chat.addBubble("user", "");
       hearingBubble.classList.remove("cb-hearing");
       hearingBubble.textContent = e.text;
@@ -447,12 +477,18 @@ export function createVoice(chat) {
       if (e.stoppedAfter !== null) interruptions.push(e.stoppedAfter);
       if (e.spoken && answerBubble) answerBubble.innerHTML = chat.renderBot(e.spoken) + '<p class="cb-cut">Interrupted</p>';
       if (!e.spoken) answerBubble?.remove();
+      dropQuestion = !e.spoken;
       // Nothing was said yet: keep the bubble and add to the same question.
       if (e.spoken) hearingBubble = null;
       answerBubble = null;
       drawTiming();
     }
-    if (e.type === "state" && e.state === "listening") hearingBubble = null;
+    if (e.type === "state" && e.state === "listening") {
+      // Words that never became a question, or a question dropped unanswered, don't stay on screen.
+      if (dropQuestion || hearingBubble?.classList.contains("cb-hearing")) hearingBubble?.remove();
+      hearingBubble = null;
+      dropQuestion = false;
+    }
     if (e.type === "timing") {
       turns.push(e.timing);
       drawTiming();
@@ -501,7 +537,7 @@ export function createVoice(chat) {
   function results() {
     const firsts = turns.map((t) => t.firstAudio);
     return {
-      date: new Date().toISOString(), browser: navigator.userAgent, graphics: device.gpu, cores: navigator.hardwareConcurrency, voiceFiles,
+      date: new Date().toISOString(), browser: navigator.userAgent, graphics: device.gpu, cores: navigator.hardwareConcurrency, voiceFiles, setupMs,
       turns: turns.length, medianFirstSoundMs: Math.round(rank(firsts, 0.5)), p95FirstSoundMs: Math.round(rank(firsts, 0.95)),
       medianByStageMs: Object.fromEntries(["endOfSpeech", "transcriptionTook", "transcribed", "firstWords", "firstAudio", "total"].map((k) => [k, Math.round(rank(turns.map((t) => t[k]), 0.5))])),
       interruptionStopMs: interruptions.map(Math.round),

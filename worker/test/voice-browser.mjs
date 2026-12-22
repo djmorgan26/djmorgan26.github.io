@@ -20,9 +20,9 @@ const FAKE_WORKER = `
 self.onmessage = async ({ data }) => {
   const reply = (result) => self.postMessage({ type: "result", id: data.id, result });
   if (data.type === "loadModels" && self.name === "models" && FAIL) return self.postMessage({ type: "failure", id: data.id, message: "gpu lost" });
-  if (data.type === "loadModels") { self.postMessage({ type: "progress", loadedMb: 100 }); return setTimeout(() => reply({ voiceFiles: "fake", slowness: SLOWNESS }), DELAY); }
+  if (data.type === "loadModels") { self.postMessage({ type: "progress", loadedMb: LOADED }); return setTimeout(() => reply({ voiceFiles: "fake", slowness: SLOWNESS }), DELAY); }
   if (data.type === "detect") return reply(Math.max(...data.frame) > 0.05 ? 0.95 : 0.01);
-  if (data.type === "transcribe") return reply("What does David do?");
+  if (data.type === "transcribe") return reply(HEARD);
   if (data.type === "speak") return reply({ audio: new Float32Array(24000 * 3).fill(0.01), rate: 24000 });
   if (data.type !== "drop") reply(null);
 };`;
@@ -38,7 +38,7 @@ await new Promise((r) => server.listen(0, r));
 const base = `http://localhost:${server.address().port}`;
 const browser = await chromium.launch();
 
-async function open({ path = "/", mic = "allowed", gpu = true, fail = false, slowness = 0.1, delay = 50, testing = true, answer, ...options } = {}) {
+async function open({ path = "/", mic = "allowed", loadedMb = 100, gpu = true, fail = false, slowness = 0.1, delay = 50, heard = "What does David do?", testing = true, answer, ...options } = {}) {
   const context = await browser.newContext(options);
   await context.addInitScript(({ mic, gpu, testing }) => {
     if (testing) window.askDavidVoiceTest = { device: "fake" };
@@ -63,7 +63,7 @@ async function open({ path = "/", mic = "allowed", gpu = true, fail = false, slo
   const requests = [];
   const asked = [];
   page.on("request", (r) => requests.push(new URL(r.url()).pathname));
-  await context.route("**/voice-worker.js", (r) => r.fulfill({ contentType: "text/javascript", body: `const FAIL=${fail}, SLOWNESS=${slowness}, DELAY=${delay};${FAKE_WORKER}` }));
+  await context.route("**/voice-worker.js", (r) => r.fulfill({ contentType: "text/javascript", body: `const FAIL=${fail}, SLOWNESS=${slowness}, DELAY=${delay}, LOADED=${loadedMb}, HEARD=${JSON.stringify(heard)};${FAKE_WORKER}` }));
   await context.route("**/chat", (r) => {
     asked.push(r.request().postDataJSON());
     if (answer) return r.fulfill(answer);
@@ -74,9 +74,9 @@ async function open({ path = "/", mic = "allowed", gpu = true, fail = false, slo
   await page.waitForFunction(() => document.activeElement?.classList.contains("cb-input"));
   return { page, requests, asked, context };
 }
-async function startVoice(t) {
+async function startVoice(t, { firstTime = true } = {}) {
   await t.page.click(".cb-mic");
-  await t.page.click("[data-do=start]");
+  if (firstTime) await t.page.click("[data-do=start]");
   await t.page.waitForFunction(() => /^Listening/.test(document.querySelector(".cb-voice-status")?.textContent), null, { timeout: 8000 });
 }
 async function say(page, ms = 600) {
@@ -164,7 +164,7 @@ const tests = {
     assert.equal(await live(), 1);
     await t.page.click("[data-do=stop]");
     assert.equal(await live(), 0);
-    await startVoice(t);
+    await startVoice(t, { firstTime: false });
     await t.page.keyboard.press("Escape");
     assert.equal(await live(), 0);
     return t;
@@ -178,6 +178,46 @@ const tests = {
     await t.page.waitForTimeout(900);
     assert.ok(await t.page.locator(".cb-voice").isHidden());
     await startVoice(t);
+    return t;
+  },
+  "the download is only offered once, even after a page change": async () => {
+    const t = await open({ delay: 600 });
+    await t.page.click(".cb-mic");
+    await t.page.click("[data-do=start]");
+    await state(t.page, "^Downloading");
+    await state(t.page, "^Listening");
+    await t.page.reload();
+    if (!(await t.page.locator(".cb-mic").isVisible())) await t.page.click(".cb-launcher");
+    assert.equal(await t.page.evaluate(() => window.micRequests), 0); // still nothing until a click
+    await t.page.click(".cb-mic");
+    await state(t.page, "^Loading the saved voice");
+    assert.equal(await t.page.locator("[data-do=start]").count(), 0);
+    await state(t.page, "^Listening");
+    return t;
+  },
+  "after the download, the wait is explained instead of sitting at 100%": async () => {
+    const t = await open({ delay: 1500, loadedMb: 440 });
+    await t.page.click(".cb-mic");
+    await t.page.click("[data-do=start]");
+    await state(t.page, "^Downloaded. Setting it up");
+    assert.equal(await t.page.locator(".cb-voice progress").getAttribute("value"), null);
+    await state(t.page, "^Listening");
+    return t;
+  },
+  "background noise and abandoned questions leave nothing on screen": async () => {
+    const noisy = await open({ heard: "We'll be right back. We'll be right back. We'll be right back." });
+    await startVoice(noisy);
+    await say(noisy.page, 1600);
+    await noisy.page.waitForTimeout(1500);
+    assert.equal(await noisy.page.locator(".cb-msg.user").count(), 0);
+    assert.equal(noisy.asked.length, 0);
+    await noisy.context.close();
+    const t = await open();
+    await startVoice(t);
+    await t.page.evaluate(() => window.talk(true));
+    await t.page.locator(".cb-msg.user").waitFor(); // the live transcript
+    await t.page.click("[data-do=stop]");
+    assert.equal(await t.page.locator(".cb-msg.user").count(), 0);
     return t;
   },
   "a denied microphone downloads nothing and leaves chat working": async () => {

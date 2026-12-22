@@ -4,7 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { VoiceSession, correctNames, firstPhrase, heardPart, isEcho, soundsUnfinished, toSpokenText } from "../../assets/js/voice-session.js";
+import { VoiceSession, correctNames, firstPhrase, heardPart, isEcho, soundsInvented, soundsUnfinished, toSpokenText } from "../../assets/js/voice-session.js";
 import { VOICE } from "../../assets/js/ask-david-config.js";
 
 const FRAME_MS = 32;
@@ -139,6 +139,18 @@ test("noise that isn't words is ignored", async () => {
     assert.equal(t.asked.length, 0, noise);
     assert.equal(t.session.state, "listening");
   }
+});
+
+test("lines the transcriber invents for background noise are never shown or asked", async () => {
+  for (const invented of ["We'll be right back. We'll be right back. We'll be right back. We'll be right back. We'll be right back.", "you you you you", "Thank you so much for watching and I will see you next time."]) {
+    const t = setup({ says: [invented] });
+    await t.talk(500); await t.quiet(1800);
+    assert.equal(t.asked.length, 0, invented);
+    assert.equal(t.last("hearing"), undefined, invented);
+    assert.equal(t.session.state, "listening");
+  }
+  assert.ok(!soundsInvented("What did he do at AT&T, and what did he do before AT&T?", 3));
+  assert.ok(!soundsInvented("Hi", 0.1));
 });
 
 test("a cough while thinking doesn't lose the question", async () => {

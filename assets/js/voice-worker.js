@@ -10,7 +10,7 @@ import { VOICE } from "./ask-david-config.js";
 import { correctNames, sameWords } from "./voice-session.js";
 
 env.allowLocalModels = false;
-const { speechDetector, transcriber, speaker, compactSpeaker } = VOICE.models;
+const { speechDetector, transcriber, speaker, compactSpeaker, lightTranscriber } = VOICE.models;
 
 let detector, detectorState, detectorContext;
 let transcribe, voice;
@@ -115,7 +115,24 @@ async function loadModels({ compact, device, saved }) {
   return { voiceFiles: used, slowness: setupMs.speedCheck / 1000 / (audio.length / rate), setupMs };
 }
 
+/** Phones: only speech to text. The page speaks with the device's own voice. */
+async function loadLight({ saved }) {
+  const began = performance.now();
+  transcribe = await pipeline("automatic-speech-recognition", transcriber.id, {
+    revision: transcriber.revision, dtype: lightTranscriber.files, device: "wasm", progress_callback: onProgress,
+  });
+  self.postMessage({ type: "testing" });
+  const seconds = 3;
+  const sound = Float32Array.from({ length: seconds * VOICE.sampleRate }, () => (Math.random() - 0.5) * 0.02);
+  if (!saved) await toText(sound); // the first run is always slower
+  const testing = performance.now();
+  await toText(sound);
+  const took = performance.now() - testing;
+  return { voiceFiles: lightTranscriber.files, slowness: took / 1000 / seconds, setupMs: { total: Math.round(performance.now() - began), test: Math.round(took) } };
+}
+
 const jobs = {
+  loadLight,
   loadDetector,
   loadModels,
   resetDetector: async () => resetDetector(),

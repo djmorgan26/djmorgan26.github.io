@@ -69,3 +69,10 @@ Run `scripts/dev.sh` and open http://localhost:4001 on a laptop with Chrome or E
 - [ ] Cough or tap the desk while it talks: it carries on.
 - [ ] Select Stop voice: the browser's microphone light goes off.
 - [ ] Open "Speed of each turn", run the speed test, and copy the results.
+
+On an iPhone (Safari) and an Android phone (Chrome), on the live site, because phones only allow the microphone over HTTPS:
+
+- [ ] Ask three questions in a row. Each answer is loud enough and comes from the loudspeaker.
+- [ ] It doesn't ask for the microphone again after every answer.
+- [ ] Tap Interrupt while it talks: it stops and listens.
+- [ ] Switch to another app: the microphone indicator goes off.

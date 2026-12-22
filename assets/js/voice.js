@@ -12,8 +12,10 @@ import { VoiceSession } from "./voice-session.js";
 const MICROPHONE_CODE = `
 registerProcessor("microphone", class extends AudioWorkletProcessor {
   constructor() { super(); this.step = sampleRate / ${VOICE.sampleRate}; this.need = this.step; this.sum = 0; this.used = 0;
-    this.out = new Float32Array(${VOICE.frameSamples}); this.at = 0; }
+    this.out = new Float32Array(${VOICE.frameSamples}); this.at = 0;
+    this.port.onmessage = () => (this.closed = true); }
   process([[input]]) {
+    if (this.closed) return false;
     if (!input) return true;
     for (const sample of input) {
       let left = 1; // average each stretch of samples, so any device rate works
@@ -103,16 +105,74 @@ class Player {
   }
 }
 
+/** Voices on the device itself. Others would send the text to a vendor. */
+async function deviceVoices() {
+  const speech = window.speechSynthesis;
+  if (!speech) return null;
+  if (!speech.getVoices().length) await Promise.race([new Promise((r) => speech.addEventListener?.("voiceschanged", r, { once: true })), wait(1000)]);
+  const english = speech.getVoices().filter((v) => /^en/i.test(v.lang));
+  const local = english.filter((v) => v.localService);
+  if (!local.length) return null;
+  // Phones list novelty voices first, so let the device choose unless a vendor voice could be picked.
+  return { voice: local.find((v) => v.default) || (local.length < english.length ? local[0] : null) };
+}
+function utterance(text, { voice }) {
+  const words = new SpeechSynthesisUtterance(text);
+  words.lang = voice?.lang || "en-US";
+  if (voice) words.voice = voice;
+  return words;
+}
+
+/** Plays answers with the device's own voice. Same shape as Player. */
+class DevicePlayer {
+  constructor(voices, onPlay) {
+    Object.assign(this, { voices, onPlay });
+  }
+  play({ text }) {
+    this.onPlay();
+    const words = utterance(text, this.voices);
+    const current = (this.current = { words, text, reached: 0, at: performance.now() }); // kept, or Safari may forget to report the end
+    const started = new Promise((resolve, reject) => {
+      const failed = () => reject(Object.assign(new Error("device_voice_failed"), { stage: "speech" }));
+      const timer = setTimeout(failed, 4000);
+      words.onstart = () => (clearTimeout(timer), (current.at = performance.now()), resolve());
+      words.addEventListener("error", failed);
+    });
+    const ended = new Promise((resolve) => {
+      words.addEventListener("end", resolve);
+      words.addEventListener("error", resolve);
+      setTimeout(resolve, 6000 + text.length * 150); // in case the end is never reported
+    });
+    words.onboundary = (e) => (current.reached = e.charIndex);
+    window.speechSynthesis.speak(words);
+    return { started, ended };
+  }
+  quieter() {}
+  normal() {}
+  stop() {
+    const { current } = this;
+    this.current = null;
+    window.speechSynthesis.cancel();
+    if (!current) return 0;
+    // Not every device reports its position; people speak about 14 characters a second.
+    return (current.reached || ((performance.now() - current.at) / 1000) * 14) / current.text.length;
+  }
+}
+
 /** What this device can do, checked before anything is downloaded. */
 async function checkDevice() {
   const testing = window.askDavidVoiceTest; // set only by the automated tests
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) return { reason: "This browser can't use a microphone here." };
   const phone = navigator.userAgentData?.mobile || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
-  if (phone) return { reason: "Voice needs more memory than phones and tablets allow." };
   if (navigator.deviceMemory && navigator.deviceMemory < 4) return { reason: "Voice needs at least 4 GB of memory." };
+  const light = async (reason) => {
+    const voices = await deviceVoices();
+    return voices ? { supported: true, light: true, voices, gpu: "not used" } : { reason };
+  };
+  if (phone) return light("Voice needs a built-in English voice, and this browser doesn't offer one.");
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" }).catch(() => null);
-  if (!adapter) return { reason: "Voice needs a browser with WebGPU, such as a recent Chrome, Edge or Safari." };
-  if (!testing && (adapter.info?.isFallbackAdapter || adapter.isFallbackAdapter)) return { reason: "Voice needs a graphics chip, and this browser isn't using one." };
+  if (!adapter) return light("Voice needs a browser with WebGPU, such as a recent Chrome, Edge or Safari.");
+  if (!testing && (adapter.info?.isFallbackAdapter || adapter.isFallbackAdapter)) return light("Voice needs a graphics chip, and this browser isn't using one.");
   return {
     supported: true,
     device: testing?.device || "webgpu",
@@ -121,8 +181,9 @@ async function checkDevice() {
   };
 }
 
-function downloadMb(compact) {
-  const { speechDetector, transcriber, speaker, compactSpeaker } = VOICE.models;
+function downloadMb({ compact, light }) {
+  const { speechDetector, transcriber, speaker, compactSpeaker, lightTranscriber } = VOICE.models;
+  if (light) return speechDetector.megabytes + lightTranscriber.megabytes + VOICE.runtimeMegabytes;
   return speechDetector.megabytes + transcriber.megabytes + (compact ? compactSpeaker : speaker).megabytes + VOICE.runtimeMegabytes;
 }
 
@@ -132,7 +193,7 @@ function downloadMb(compact) {
  * holds no visitor data. New model versions or a new graphics chip start fresh.
  */
 const READY_NOTE = "/ask-david-voice-ready";
-const readyFor = (device) => JSON.stringify([Object.values(VOICE.models).map((m) => [m.id, m.revision, m.files]), device.gpu]);
+const readyFor = (device) => JSON.stringify([Object.values(VOICE.models).map((m) => [m.id, m.revision, m.files]), device.gpu, !!device.light]);
 async function savedVoice(device) {
   const note = await caches.open("ask-david-voice").then((c) => c.match(READY_NOTE)).then((r) => r?.json()).catch(() => null);
   return note?.readyFor === readyFor(device) ? note.voiceFiles : null;
@@ -228,8 +289,8 @@ export function createVoice(chat) {
     if (models || (await savedVoice(device))) return start();
     const find = card(
       `<p><strong>Talk with Ask David</strong></p>
-       <p>An AI with a stock voice, not David's. It runs in your browser: your audio never leaves this device. Your words are sent as text to be answered, and this site doesn't save them.</p>
-       <p>First use downloads about ${downloadMb(device.compact)} MB, then your browser keeps it.</p>
+       <p>An AI with ${device.light ? "your device's built-in voice" : "a stock voice, not David's"}. It runs in your browser: your audio never leaves this device. Your words are sent as text to be answered, and this site doesn't save them.</p>
+       <p>First use downloads about ${downloadMb(device)} MB, then your browser keeps it.${device.light ? " On mobile data, you may want to wait for Wi-Fi." : ""}</p>
        <div class="cb-voice-row"><button type="button" class="cb-action-btn" data-do="start">Download and start</button>
        <button type="button" class="cb-voice-plain" data-do="cancel">Not now</button></div>`
     );
@@ -238,9 +299,10 @@ export function createVoice(chat) {
     find("start").focus();
   }
 
-  function offerDeviceVoice(reason) {
-    // Only voices stored on the device: others send the text to a vendor.
-    const local = window.speechSynthesis?.getVoices().find((v) => v.localService && /^en/i.test(v.lang));
+  let readingVoices = null;
+  async function offerDeviceVoice(reason) {
+    const local = (readingVoices = await deviceVoices());
+    if (running) return;
     const find = card(
       `<p>${chat.escapeHtml(reason)} You can keep typing.</p><div class="cb-voice-row">` +
         (local ? `<button type="button" class="cb-action-btn" data-do="read" aria-pressed="${reading}">${reading ? "Stop reading aloud" : "Read answers aloud"}</button>` : "") +
@@ -258,10 +320,8 @@ export function createVoice(chat) {
   }
 
   function readAloud(text) {
-    const voice = reading && window.speechSynthesis?.getVoices().find((v) => v.localService && /^en/i.test(v.lang));
-    if (!voice) return;
-    const words = new SpeechSynthesisUtterance(text.replace(/\[\[[^\]]*\]\]|[*_`]/g, ""));
-    words.voice = voice;
+    if (!reading || !readingVoices) return;
+    const words = utterance(text.replace(/\[\[[^\]]*\]\]|[*_`]/g, ""), readingVoices);
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(words);
   }
@@ -270,17 +330,19 @@ export function createVoice(chat) {
     card(
       `<div class="cb-voice-row"><span class="cb-voice-light" aria-hidden="true"></span>
        <span class="cb-voice-status" role="status">Starting…</span>
+       <button type="button" class="cb-voice-plain" data-do="interrupt" hidden>Interrupt</button>
        <button type="button" class="cb-voice-stop" data-do="stop">Stop voice</button></div>
        <progress max="100" value="0" aria-label="Voice download"></progress>
        <ul class="cb-voice-parts" hidden></ul>
        <details class="cb-voice-timing" hidden><summary>Speed of each turn</summary><div data-timing><p>Ask something to see the timing.</p></div>
-       <div class="cb-voice-row"><button type="button" class="cb-voice-plain" data-do="test">Run speed test (${VOICE.speedTestQuestions.length} questions)</button>
+       <div class="cb-voice-row"><button type="button" class="cb-voice-plain" data-do="test"${device.light ? " hidden" : ""}>Run speed test (${VOICE.speedTestQuestions.length} questions)</button>
        <button type="button" class="cb-voice-plain" data-do="copy">Copy results</button></div>
        <p><a href="/ask-david/">How it works</a></p></details>`
     )("stop").onclick = () => {
       stop();
       chat.button.focus();
     };
+    box.querySelector('[data-do="interrupt"]').onclick = () => session?.hush();
     box.querySelector('[data-do="test"]').onclick = speedTest;
     box.querySelector('[data-do="copy"]').onclick = copyResults;
     box.querySelector('[data-do="stop"]').focus();
@@ -302,8 +364,9 @@ export function createVoice(chat) {
   function drawParts(sizes) {
     const { speechDetector, transcriber, speaker } = VOICE.models;
     const list = box.querySelector(".cb-voice-parts");
-    list.innerHTML = [speechDetector, transcriber, speaker]
-      .map((m) => `<li data-model="${m.id}"><strong>${m.job}</strong> <span>${sizes[m.id]} MB</span><p>${m.does} Model: ${m.name}.</p></li>`)
+    const deviceSpeaker = { id: speaker.id, job: speaker.job, does: "Answers are read by your device's own voice.", ready: true };
+    list.innerHTML = [speechDetector, transcriber, device.light ? deviceSpeaker : speaker]
+      .map((m) => `<li data-model="${m.id}"><strong>${m.job}</strong> <span>${m.ready ? "Ready" : `${sizes[m.id]} MB`}</span><p>${m.does}${m.name ? ` Model: ${m.name}.` : ""}</p></li>`)
       .join("");
     list.hidden = false;
     chat.scrollDown();
@@ -324,6 +387,12 @@ export function createVoice(chat) {
     chat.hideChips();
     drawControls();
     try {
+      if (device.light) {
+        // iPhones only allow speech that began with a tap, so begin with a silent one.
+        const silent = utterance(" ", device.voices);
+        silent.volume = 0;
+        window.speechSynthesis.speak(silent);
+      }
       context = new AudioContext({ latencyHint: "interactive" });
       await context.resume();
       status("Waiting for microphone permission…");
@@ -332,15 +401,17 @@ export function createVoice(chat) {
       if (!current()) return;
       if (!models) await loadModels(current);
       if (!current()) return;
-      await connectMicrophone();
-      if (!current()) return releaseMicrophone();
-      player = new Player(context);
+      await connectMicrophone(current);
+      if (!current()) return;
+      // Phones can't cancel their own voice from the microphone, so it is off while they speak.
+      player = device.light ? new DevicePlayer(device.voices, () => (releaseMicrophone(), audioMode("playback"))) : new Player(context);
       session = new VoiceSession({
         messages: chat.messages(),
         transcribe: (audio) => models.run("transcribe", { audio }, [audio.buffer]),
         ask: (messages, options) => askService(chat.endpoint, messages, options),
-        speak: (text) => models.run("speak", { text }),
+        speak: device.light ? async (text) => ({ text }) : (text) => models.run("speak", { text }),
         dropQueued: () => models.dropSpeech(),
+        liveTranscript: !device.light,
         resetDetector: () => detector.run("resetDetector"),
         player,
         onChange,
@@ -367,10 +438,10 @@ export function createVoice(chat) {
   async function loadModels(current) {
     const saved = await savedVoice(device);
     if (!current()) return;
-    const { speechDetector, transcriber, speaker, compactSpeaker } = VOICE.models;
-    let total = downloadMb(device.compact);
+    const { speechDetector, transcriber, speaker, compactSpeaker, lightTranscriber } = VOICE.models;
+    let total = downloadMb(device);
     let fullVoiceMb = 0; // set if the compact voice fails its check here
-    const sizes = { [speechDetector.id]: speechDetector.megabytes, [transcriber.id]: transcriber.megabytes, [speaker.id]: (device.compact ? compactSpeaker : speaker).megabytes };
+    const sizes = { [speechDetector.id]: speechDetector.megabytes, [transcriber.id]: (device.light ? lightTranscriber : transcriber).megabytes, [speaker.id]: (device.compact ? compactSpeaker : speaker).megabytes };
     const loaded = {};
     const showPart = saved ? () => {} : drawParts(sizes);
     const settingUp = (text) => {
@@ -387,12 +458,13 @@ export function createVoice(chat) {
         const finished = got >= size * 0.97;
         showPart(model, finished ? "Downloaded" : `${got} of ${size} MB`, !finished);
         const sum = Object.values(loaded).reduce((x, y) => x + y, 0);
-        if (saved || sum >= total - VOICE.runtimeMegabytes - 3) return settingUp("Downloaded. Setting it up on your computer…");
+        if (saved || sum >= total - VOICE.runtimeMegabytes - 3) return settingUp("Downloaded. Setting it up on your device…");
         box.querySelector("progress").value = (sum / total) * 100;
         status(`Downloading the voice: ${Math.round(sum)} of about ${total} MB`);
       }
       if (type === "testing") {
         showPart(transcriber.id, "Testing", true);
+        if (device.light) return settingUp("Downloaded. Testing the speed on this device…");
         showPart(speaker.id, "Testing", true);
         settingUp("Testing: it silently says a sentence, then checks that it understood itself. This can take half a minute.");
       }
@@ -401,7 +473,7 @@ export function createVoice(chat) {
         total += fullVoiceMb;
         showPart(transcriber.id, "Ready", false);
         showPart(speaker.id, "Getting a clearer version", true);
-        status("The small voice didn't sound right on this computer. Getting the full one…");
+        status("The small voice didn't sound right on this device. Getting the full one…");
       }
     };
     const newDetector = new SpeechWorker("detector", onNews);
@@ -411,7 +483,7 @@ export function createVoice(chat) {
     if (saved) settingUp("");
     else status("Starting the download…");
     try {
-      const [, ready] = await Promise.all([detector.run("loadDetector").then(() => current() && showPart(speechDetector.id, "Ready", false)), models.run("loadModels", { compact: device.compact, device: device.device, saved })]);
+      const [, ready] = await Promise.all([detector.run("loadDetector").then(() => current() && showPart(speechDetector.id, "Ready", false)), device.light ? models.run("loadLight", { saved }) : models.run("loadModels", { compact: device.compact, device: device.device, saved })]);
       ({ voiceFiles, setupMs } = ready);
       if (ready.slowness > VOICE.maxSlowness && !window.askDavidVoiceTest) throw new Error("too_slow");
       if (!saved) await rememberVoice(device, voiceFiles);
@@ -430,19 +502,50 @@ export function createVoice(chat) {
     return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
   }
 
-  async function connectMicrophone() {
+  /** Tells Safari what the sound is for, so answers use the loudspeaker at full volume. */
+  function audioMode(type) {
+    if (device.light && navigator.audioSession) navigator.audioSession.type = type;
+  }
+
+  async function connectMicrophone(current) {
     box.querySelector("progress").hidden = true;
-    stream = await openMicrophone();
+    audioMode("play-and-record");
+    const opened = await openMicrophone();
+    if (!current()) return opened.getTracks().forEach((t) => t.stop());
+    stream = opened;
     stream.getAudioTracks()[0].onended = () => {
       stop();
       offerDeviceVoice("The microphone was disconnected.");
     };
-    const code = URL.createObjectURL(new Blob([MICROPHONE_CODE], { type: "text/javascript" }));
-    await context.audioWorklet.addModule(code);
-    URL.revokeObjectURL(code);
+    if (!context.microphoneReady) {
+      const code = URL.createObjectURL(new Blob([MICROPHONE_CODE], { type: "text/javascript" }));
+      await context.audioWorklet.addModule(code);
+      URL.revokeObjectURL(code);
+      if (!current()) return;
+      context.microphoneReady = true;
+    }
     microphone = new AudioWorkletNode(context, "microphone", { numberOfOutputs: 0 });
     microphone.port.onmessage = ({ data }) => testing || hear(data);
-    context.createMediaStreamSource(stream).connect(microphone);
+    microphone.source = context.createMediaStreamSource(stream);
+    microphone.source.connect(microphone);
+  }
+
+  /** Phones: the answer is over, so open the microphone again. */
+  async function listenAgain() {
+    const mine = attempt;
+    const current = () => mine === attempt && running;
+    status("One moment…");
+    try {
+      await connectMicrophone(current);
+      if (!current()) return;
+      await context.resume();
+      if (session?.state === "listening") status(...LABELS.listening);
+    } catch (err) {
+      if (!current()) return;
+      console.warn("The microphone did not reopen:", err);
+      stop();
+      offerDeviceVoice("The microphone didn't come back. Select it again to continue.");
+    }
   }
 
   function hear(frame) {
@@ -453,7 +556,12 @@ export function createVoice(chat) {
 
   function releaseMicrophone() {
     stream?.getTracks().forEach((t) => ((t.onended = null), t.stop()));
-    microphone?.disconnect();
+    if (microphone) {
+      // End it fully: a leftover one would mix silence into the next question.
+      microphone.port.onmessage = null;
+      microphone.port.postMessage("close");
+      microphone.source.disconnect();
+    }
     stream = microphone = null;
   }
 
@@ -488,7 +596,14 @@ export function createVoice(chat) {
     speaking: ["Speaking. Talk to interrupt.", "on speaking"],
   };
   function onChange(e) {
-    if (e.type === "state" && LABELS[e.state]) status(...LABELS[e.state]);
+    if (e.type === "state" && LABELS[e.state]) {
+      status(...LABELS[e.state]);
+      if (device.light && running) {
+        box.querySelector('[data-do="interrupt"]').hidden = e.state !== "speaking";
+        if (e.state === "speaking") status("Speaking.", "on speaking");
+        if (e.state === "listening" && !stream) listenAgain();
+      }
+    }
     if (e.type === "hearing") {
       hearingBubble ||= chat.addBubble("user", "");
       hearingBubble.classList.add("cb-hearing");
@@ -578,7 +693,7 @@ export function createVoice(chat) {
   function results() {
     const firsts = turns.map((t) => t.firstAudio);
     return {
-      date: new Date().toISOString(), browser: navigator.userAgent, graphics: device.gpu, cores: navigator.hardwareConcurrency, voiceFiles, setupMs,
+      date: new Date().toISOString(), browser: navigator.userAgent, graphics: device.gpu, light: !!device.light, cores: navigator.hardwareConcurrency, voiceFiles, setupMs,
       turns: turns.length, medianFirstSoundMs: Math.round(rank(firsts, 0.5)), p95FirstSoundMs: Math.round(rank(firsts, 0.95)),
       medianByStageMs: Object.fromEntries(["endOfSpeech", "transcriptionTook", "transcribed", "firstWords", "firstAudio", "total"].map((k) => [k, Math.round(rank(turns.map((t) => t[k]), 0.5))])),
       interruptionStopMs: interruptions.map(Math.round),
@@ -591,5 +706,6 @@ export function createVoice(chat) {
   }
 
   window.addEventListener("pagehide", stop);
+  document.addEventListener("visibilitychange", () => document.hidden && device?.light && stop()); // never keep a phone's microphone in the background
   return { open, stop, readAloud, results, hush: () => (window.speechSynthesis?.cancel(), session?.hush()) };
 }

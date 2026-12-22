@@ -9,7 +9,7 @@ Ask David is the assistant in the corner of this site. You can type to it or tal
 
 ## What happens when you ask something
 
-**On your computer**
+**On your device**
 
 1. Silero listens for speech, and notices when you stop.
 2. Moonshine turns your speech into text.
@@ -22,7 +22,7 @@ Ask David is the assistant in the corner of this site. You can type to it or tal
 6. Every sentence is checked against them before it is sent.
 {: start="3"}
 
-**Back on your computer**
+**Back on your device**
 
 7. Kokoro speaks each sentence as it arrives.
 {: start="7"}
@@ -31,7 +31,8 @@ Your audio never leaves your device. Only the words are sent, and this site does
 
 ## Choices, and what they cost
 
-- **Speech in the browser.** Private and free at any traffic level. The price is a download of about 290 to 450 MB, so it starts only when you ask for it, and phones get text instead.
+- **Speech in the browser.** Private and free at any traffic level. The price is a download of about 290 to 450 MB, so it starts only when you ask for it.
+- **A lighter version for phones.** Phones, and computers without WebGPU, get a compressed transcriber (about 90 MB in all) and the device's own voice. The microphone is off while the phone speaks, because phones handle both at once badly. So you tap to interrupt instead of talking over it.
 - **A pause is not the end.** It starts transcribing after a third of a second of silence, but waits 0.7 seconds before answering, or 1.6 seconds if you sound mid-sentence. If you carry on, both halves become one question.
 - **Interrupting really cancels.** Speech stops, the unfinished answer is cancelled, and only the words you actually heard stay in the conversation. Otherwise the model would think it had told you things it hadn't.
 - **Search by keyword and by meaning.** Keywords are exact about names. Embeddings understand other wordings. On {{ site.data.ask_david.search_questions }} questions worded unlike the site, keywords alone found the right section {{ site.data.ask_david.search_keyword }} times, and both together {{ site.data.ask_david.search_both }} times. The site is small enough that no vector database is needed.
@@ -54,7 +55,7 @@ Measured {{ site.data.ask_david.measured }}. The scenarios cover correct facts, 
 ## Known limits
 
 - The sentence check catches unsupported names, numbers and claims. It can't catch every way of being wrong, such as a true fact described badly.
-- Voice needs WebGPU: a recent Chrome, Edge or Safari on a computer. Everyone else gets text.
+- The full voice needs WebGPU: a recent Chrome, Edge or Safari on a computer. The lighter version needs a voice built into the device. Without either, you get text.
 - Loud speakers in an echoing room can still interrupt it. Headphones fix that.
 - It understands English only, and may mishear unusual names.
 - The first download comes from Hugging Face and jsDelivr, who can see your IP address like any website you visit.

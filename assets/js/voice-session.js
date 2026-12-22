@@ -94,6 +94,7 @@ export class VoiceSession {
    *   speak(text) -> Promise<sound|null>
    *   player.play(sound) -> { started: Promise, ended: Promise }
    *   player.quieter() / player.normal() / player.stop() -> fraction of the current sound that played
+   *   liveTranscript: false on slow devices, to transcribe only at pauses
    *   messages: the shared conversation [{ role, content }]
    *   onChange(event): tells the page what to show
    */
@@ -152,7 +153,7 @@ export class VoiceSession {
       turn.lastSpeech = time;
       turn.speechFrames++;
       turn.early = null; // still going, so an early transcript is out of date
-      if (!turn.liveBusy && time - turn.liveAt > VOICE.liveTranscriptEveryMs) this.showLive(turn, time);
+      if (this.liveTranscript !== false && !turn.liveBusy && time - turn.liveAt > VOICE.liveTranscriptEveryMs) this.showLive(turn, time);
     }
     const silence = time - turn.lastSpeech;
     if (!turn.early && (silence >= VOICE.earlyTranscribeMs || tooLong)) turn.early = this.transcribeEarly(turn);

@@ -21,6 +21,7 @@ const FAKE_WORKER = `
 self.onmessage = async ({ data }) => {
   const reply = (result) => self.postMessage({ type: "result", id: data.id, result });
   if (data.type === "loadModels" && self.name === "models" && FAIL) return self.postMessage({ type: "failure", id: data.id, message: "gpu lost" });
+  if (data.type === "loadLight") { for (const model of Object.keys(LOADED)) self.postMessage({ type: "progress", model, loadedMb: 30 }); return setTimeout(() => reply({ voiceFiles: "light", slowness: SLOWNESS }), DELAY); }
   if (data.type === "loadModels") { for (const [model, loadedMb] of Object.entries(LOADED)) self.postMessage({ type: "progress", model, loadedMb }); if (TESTING) self.postMessage({ type: "testing" }); if (CLEARER) { self.postMessage({ type: "fullVoice" }); self.postMessage({ type: "progress", model: Object.keys(LOADED).at(-1), loadedMb: CLEARER }); } return setTimeout(() => reply({ voiceFiles: "fake", slowness: SLOWNESS }), DELAY); }
   if (data.type === "detect") return reply(Math.max(...data.frame) > 0.05 ? 0.95 : 0.01);
   if (data.type === "transcribe") return reply(HEARD);
@@ -39,7 +40,27 @@ await new Promise((r) => server.listen(0, r));
 const base = `http://localhost:${server.address().port}`;
 const browser = await chromium.launch();
 
-async function open({ path = "/", mic = "allowed", loadedMb = { [transcriber.id]: 50 }, modelTesting = false, clearer = null, gpu = true, fail = false, slowness = 0.1, delay = 50, heard = "What does David do?", testing = true, answer, ...options } = {}) {
+const PHONE = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Mobile/15E148", viewport: { width: 390, height: 844 } };
+/** A stand-in for the phone's own voice: each sentence takes `ms`, and it records what was said and whether the microphone was open. */
+const fakeDeviceVoice = (ms) => {
+  const said = (window.said = []);
+  let now = null;
+  window.SpeechSynthesisUtterance = class extends EventTarget { constructor(text) { super(); this.text = text; } };
+  const speech = Object.assign(new EventTarget(), {
+    getVoices: () => [{ lang: "en-US", localService: true, default: true }],
+    speak(u) {
+      if (!u.text.trim()) return;
+      now = u;
+      said.push({ text: u.text, micOpen: (window.micTracks || []).some((t) => t.readyState === "live") });
+      setTimeout(() => u.onstart?.(), 20);
+      setTimeout(() => now === u && u.dispatchEvent(new Event("end")), ms);
+    },
+    cancel: () => (now = null),
+  });
+  Object.defineProperty(window, "speechSynthesis", { value: speech });
+};
+
+async function open({ path = "/", mic = "allowed", loadedMb = { [transcriber.id]: 50 }, modelTesting = false, clearer = null, deviceVoiceMs = 0, gpu = true, fail = false, slowness = 0.1, delay = 50, heard = "What does David do?", testing = true, answer, ...options } = {}) {
   const context = await browser.newContext(options);
   await context.addInitScript(({ mic, gpu, testing, clearer }) => {
     if (testing) window.askDavidVoiceTest = { device: "fake" };
@@ -60,6 +81,7 @@ async function open({ path = "/", mic = "allowed", loadedMb = { [transcriber.id]
       return out.stream;
     };
   }, { mic, gpu, testing, clearer });
+  if (deviceVoiceMs) await context.addInitScript(fakeDeviceVoice, deviceVoiceMs);
   const page = await context.newPage();
   const requests = [];
   const asked = [];
@@ -255,18 +277,53 @@ const tests = {
     await typedChatWorks(t);
     return t;
   },
-  "devices without WebGPU, and phones, are offered text instead": async () => {
+  "without WebGPU or a built-in voice, text is offered instead": async () => {
     const t = await open({ gpu: false });
     await t.page.click(".cb-mic");
     await t.page.getByText("Voice needs a browser with WebGPU").waitFor();
     await typedChatWorks(t);
     await t.context.close();
-    const phone = await open({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Mobile/15E148", viewport: { width: 390, height: 844 } });
+    const phone = await open({ ...PHONE });
     await phone.page.click(".cb-mic");
-    await phone.page.getByText("phones and tablets").waitFor();
+    await phone.page.getByText("Voice needs a built-in English voice").waitFor();
     assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await typedChatWorks(phone);
     return phone;
+  },
+  "phones listen, answer with their own voice with the microphone off, then listen again": async () => {
+    const t = await open({ ...PHONE, gpu: false, deviceVoiceMs: 700, delay: 600 });
+    await t.page.click(".cb-mic");
+    await t.page.waitForSelector("[data-do=start]");
+    assert.match(await t.page.locator(".cb-voice").innerText(), /device's built-in voice[^]*about 92 MB/);
+    await t.page.click("[data-do=start]");
+    await t.page.locator(`[data-model="${transcriber.id}"]`).getByText("30 of 63 MB").waitFor();
+    assert.ok(await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await state(t.page, "^Listening");
+    await say(t.page);
+    await state(t.page, "^Speaking");
+    await state(t.page, "^Listening. Ask");
+    const said = await t.page.evaluate(() => window.said);
+    assert.deepEqual(said.map((x) => x.text), ["David works at AT&T.", "He builds platforms for engineers."]);
+    assert.ok(said.every((x) => !x.micOpen), "the microphone was open while the phone spoke");
+    await say(t.page); // and a second question still works
+    await state(t.page, "^Speaking");
+    assert.equal(t.asked.length, 2);
+    return t;
+  },
+  "phones can interrupt with a tap, and leaving the page turns the microphone off": async () => {
+    const t = await open({ ...PHONE, gpu: false, deviceVoiceMs: 4000 });
+    await startVoice(t);
+    await say(t.page);
+    await state(t.page, "^Speaking");
+    await t.page.waitForTimeout(800);
+    await t.page.click("[data-do=interrupt]");
+    await state(t.page, "^Listening. Ask");
+    const heard = await t.page.locator(".cb-msg:has(.cb-cut)").innerText();
+    assert.ok(/^David/.test(heard) && !/platforms/.test(heard), heard);
+    assert.equal(await t.page.evaluate(() => window.said.length), 1);
+    await t.page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true }); document.dispatchEvent(new Event("visibilitychange")); });
+    assert.equal(await t.page.evaluate(() => window.micTracks.filter((x) => x.readyState === "live").length), 0);
+    return t;
   },
   "models that fail, or run too slowly, fall back to text": async () => {
     const broken = await open({ fail: true });

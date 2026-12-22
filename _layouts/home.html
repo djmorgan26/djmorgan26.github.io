@@ -1,25 +1,90 @@
 ---
 layout: default
+wide: true
 ---
-<div class="home">
-  <h1 class="home-hero">{{ page.hero | default: site.description }}</h1>
-  {%- if page.intro -%}
-  <p class="home-intro">{{ page.intro }}</p>
-  {%- endif -%}
+{%- assign projects = site.pages | where: "url", "/projects/" | first -%}
+<section class="wrap hero">
+  <div class="hero-text">
+    <h1>Hi, I’m David.</h1>
+    <p class="hero-role">{{ page.role }}</p>
+    <p class="hero-lead">{{ page.lead }}</p>
+    <div class="buttons">
+      <a class="button is-primary" href="#work">See my work</a>
+      <a class="button" href="{{ '/resume/' | relative_url }}">View resume</a>
+    </div>
+    <p class="social-buttons">{% include social-links.html %}</p>
+  </div>
+  {% include desk-scene.html %}
+</section>
 
-  {%- if page.content != "" -%}
-  <div class="home-note">{{ content }}</div>
-  {%- endif -%}
+<section class="band is-soft" id="work">
+  <div class="wrap">
+    <h2>Work</h2>
+    <p class="band-intro">What each thing does and why it mattered.</p>
+    <div class="tabs" role="group" aria-label="Show work" hidden>
+      <button type="button" aria-pressed="true" aria-controls="work-own">On my own time</button>
+      <button type="button" aria-pressed="false" aria-controls="work-att">At AT&amp;T</button>
+    </div>
+    <div class="work-group" id="work-own">
+      <h3 class="work-group-title">On my own time</h3>
+      <div class="cards">
+        {%- for p in projects.featured %}
+        <article class="card" id="work-{{ p.name | slugify }}"{% if p.screen %} data-screen="{{ p.screen }}" data-icon="{{ p.icon }}"{% endif %}>
+          <h4>{{ p.name }}</h4>
+          <p>{{ p.short }}</p>
+          <strong>{{ p.why }}</strong>
+          <div class="card-links">
+            {%- if p.demo %}<a href="{{ p.demo }}" target="_blank" rel="noopener" aria-label="Try {{ p.name }}">Try it&nbsp;↗</a>{% endif %}
+            {%- if p.name contains "Ask David" %}<a href="{{ '/ask-david/' | relative_url }}">How it works</a>{% endif %}
+            <a href="{{ p.repo }}" target="_blank" rel="noopener" aria-label="Code for {{ p.name }}">Code&nbsp;↗</a>
+          </div>
+        </article>
+        {%- endfor %}
+      </div>
+      <p class="band-more"><a href="{{ '/projects/' | relative_url }}">All projects, with the technical details</a></p>
+    </div>
+    <div class="work-group" id="work-att">
+      <h3 class="work-group-title">At AT&amp;T</h3>
+      <div class="cards">
+        {%- for w in page.att %}
+        <article class="card">
+          <h4>{{ w.name }}</h4>
+          <p>{{ w.short }}</p>
+          <strong>{{ w.why }}</strong>
+        </article>
+        {%- endfor %}
+      </div>
+      <p class="band-more"><a href="{{ '/about/#at-att' | relative_url }}">The longer story of this work</a></p>
+    </div>
+  </div>
+</section>
 
-  <section class="post-list">
-    {%- for post in site.posts -%}
-    <article class="post-item">
-      <span class="post-date">{{ post.date | date: "%b %-d, %Y" }}</span>
-      <h2 class="post-title"><a href="{{ post.url | relative_url }}">{{ post.title }}</a></h2>
-      <p class="post-excerpt">{{ post.excerpt | strip_html | truncate: 180 }}
-        <a class="read-more" href="{{ post.url | relative_url }}">Read&nbsp;→</a>
-      </p>
-    </article>
-    {%- endfor -%}
-  </section>
-</div>
+<section class="band" id="writing">
+  <div class="wrap">
+    <h2>Writing</h2>
+    <p class="band-intro">What I’ve learned from working with agents every day.</p>
+    <div class="post-rows">
+      {%- for post in site.posts limit: 6 %}
+      <a href="{{ post.url | relative_url }}"><b>{{ post.title }}</b><span>{{ post.description }}</span><span class="post-row-date">{{ post.date | date: "%b %Y" }}</span></a>
+      {%- endfor %}
+    </div>
+    <p class="band-more"><a href="{{ '/writing/' | relative_url }}">All writing</a></p>
+  </div>
+</section>
+
+<section class="band is-dark" id="about">
+  <div class="wrap about-short">
+    <img src="{{ '/assets/img/headshot.jpg' | relative_url }}" alt="David Morgan" width="916" height="482" loading="lazy">
+    <div>
+      <h2>About me</h2>
+      {%- for para in page.about %}
+      <p>{{ para }}</p>
+      {%- endfor %}
+      <div class="buttons">
+        <a class="button is-primary" href="{{ '/about/' | relative_url }}">More about me</a>
+        <a class="button" href="mailto:{{ site.email }}">Email me</a>
+      </div>
+    </div>
+  </div>
+</section>
+<script src="{{ '/assets/js/home.js' | relative_url }}" defer></script>

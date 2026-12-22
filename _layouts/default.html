@@ -8,11 +8,12 @@
       <a class="brand" href="{{ '/' | relative_url }}">{{ site.title }}</a>
       {%- assign nav_writing_active = false -%}
       {%- if page.url == '/writing/' or page.url contains '/20' -%}{%- assign nav_writing_active = true -%}{%- endif -%}
-      <nav class="site-nav">
-        <a href="{{ '/' | relative_url }}"{% if page.url == '/' %} class="is-active" aria-current="page"{% endif %}>About</a>
-        <a href="{{ '/writing/' | relative_url }}"{% if nav_writing_active %} class="is-active" aria-current="page"{% endif %}>Writing</a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="{{ '/' | relative_url }}"{% if page.url == '/' %} class="is-active" aria-current="page"{% endif %}>Home</a>
         <a href="{{ '/projects/' | relative_url }}"{% if page.url == '/projects/' %} class="is-active" aria-current="page"{% endif %}>Projects</a>
+        <a href="{{ '/writing/' | relative_url }}"{% if nav_writing_active %} class="is-active" aria-current="page"{% endif %}>Writing</a>
         <a href="{{ '/resume/' | relative_url }}"{% if page.url == '/resume/' %} class="is-active" aria-current="page"{% endif %}>Resume</a>
+        <a href="{{ '/about/' | relative_url }}"{% if page.url == '/about/' %} class="is-active" aria-current="page"{% endif %}>About</a>
         <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle dark mode" title="Toggle light/dark">
           <span class="t-sun" aria-hidden="true">{% include icon-sun.svg %}</span><span class="t-moon" aria-hidden="true">{% include icon-moon.svg %}</span>
         </button>
@@ -20,7 +21,7 @@
     </div>
   </header>
 
-  <main id="main" class="site-main">
+  <main id="main" class="{% if layout.wide %}site-wide{% else %}site-main{% endif %}">
     {{ content }}
   </main>
 
@@ -28,9 +29,7 @@
     <div class="bar">
       <span>© {{ site.time | date: "%Y" }} {{ site.author }}</span>
       <span class="social-icons footer-socials">
-        <a href="https://github.com/{{ site.github_username }}" aria-label="GitHub" title="GitHub">{% include icon-github.svg %}</a>
-        <a href="https://linkedin.com/in/{{ site.linkedin_username }}" aria-label="LinkedIn" title="LinkedIn">{% include icon-linkedin.svg %}</a>
-        <a href="{{ '/feed.xml' | relative_url }}" aria-label="RSS feed" title="RSS feed">{% include icon-rss.svg %}</a>
+        {% include social-links.html rss=true %}
       </span>
     </div>
   </footer>

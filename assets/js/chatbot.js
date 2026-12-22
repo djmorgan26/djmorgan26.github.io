@@ -487,6 +487,13 @@
   }
 
   launcher.addEventListener("click", open);
+  // Anything marked data-ask-david opens the chat, such as the speech bubble on the home page.
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest && e.target.closest("[data-ask-david]");
+    if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    open();
+  });
   closeBtn.addEventListener("click", close);
   clearBtn.addEventListener("click", clearChat);
   if (micBtn) {

@@ -5,6 +5,10 @@ permalink: /projects/
 description: "Selected side projects: AI agents, prediction markets, quantum computing, 3D printing. Live demos, no login required."
 featured:
   - name: Financial Analysis Agent System
+    short: Puts brokerage, crypto and market data in one dashboard, with an AI agent that knows your preferences.
+    why: Every user’s data is kept separate.
+    screen: Finance|Agent
+    icon: chart
     stack: Next.js 16 · Supabase + RLS · Claude Code + Gemini
     desc: >-
       A multi-user finance dashboard aggregating Schwab, Coinbase, and Finnhub,
@@ -13,6 +17,10 @@ featured:
     demo: https://financial-analysis-agent-one.vercel.app
     repo: https://github.com/djmorgan26/FinancialAnalysisAgentSystem
   - name: Kalshi Investment Assistant
+    short: Scans prediction markets every few minutes, looks for prices that seem wrong, and tests its ideas with paper trades.
+    why: Combines eight data sources.
+    screen: Kalshi|Assistant
+    icon: line
     stack: Next.js · Supabase · Python ML · WebSockets
     desc: >-
       An autonomous edge-finding engine running 10 strategies across 40,000+
@@ -21,6 +29,8 @@ featured:
     demo: https://kalshi-assistant.vercel.app
     repo: https://github.com/djmorgan26/Invest
   - name: Hybrid Quantum-Classical Starter Kit
+    short: Working quantum examples, each next to a strong classical version of the same problem.
+    why: Honest about where quantum doesn’t win yet.
     stack: Qiskit · D-Wave Ocean · quimb
     desc: >-
       A working implementation of the variational hybrid pattern: a classical
@@ -30,6 +40,10 @@ featured:
       teaches the wrong mental model.
     repo: https://github.com/djmorgan26/TheHybridHorizon
   - name: PrintGen
+    short: Describe an object or upload a picture, get a 3D model, and send it to a real printer.
+    why: Goes from software all the way to a physical thing.
+    screen: PrintGen
+    icon: cube
     stack: Next.js · TypeScript · Bambu Lab pipeline
     desc: >-
       An AI 3D-print marketplace: text- and image-to-3D generation feeding a
@@ -38,6 +52,10 @@ featured:
     demo: https://printgen.vercel.app/marketplace
     repo: https://github.com/djmorgan26/printgen
   - name: URFMP
+    short: One dashboard for industrial robots from different makers.
+    why: The live demo runs a simulated fleet.
+    screen: URFMP
+    icon: arm
     stack: TypeScript monorepo · PostgreSQL · Docker
     desc: >-
       A fleet-management platform for industrial robots from heterogeneous
@@ -46,6 +64,8 @@ featured:
     demo: https://urfmp.vercel.app
     repo: https://github.com/djmorgan26/urfmp
   - name: This site, including Ask David
+    short: Type or talk to Ask David, and it answers from my resume and writing.
+    why: Each sentence is checked against the source before it is sent.
     stack: WebGPU speech models · Cloudflare Workers AI · Jekyll
     desc: >-
       The blog you are reading, plus the Ask David assistant in the corner. Type
@@ -75,7 +95,7 @@ more:
 
   <div class="project-list">
     {%- for p in page.featured %}
-    <section class="project-item">
+    <section class="project-item" id="{{ p.name | slugify }}">
       <span class="project-stack">{{ p.stack }}</span>
       <h2 class="project-title">{% if p.demo %}<a href="{{ p.demo }}" target="_blank" rel="noopener">{{ p.name }}</a>{% else %}<a href="{{ p.repo }}" target="_blank" rel="noopener">{{ p.name }}</a>{% endif %}</h2>
       <p class="project-desc">{{ p.desc }}</p>

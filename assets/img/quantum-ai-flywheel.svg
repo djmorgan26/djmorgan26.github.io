@@ -1,38 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 500" role="img" aria-labelledby="title desc" font-family="Geist, Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 500" role="img" aria-labelledby="title desc" font-family="Figtree, Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
   <title id="title">The quantum–AI flywheel is spinning up</title>
   <desc id="desc">A timeline of breakthroughs from 2020 to 2033 showing an accelerating pace of AI and quantum milestones, with fault-tolerant quantum computing projected for 2029 and 100,000-qubit machines by 2033.</desc>
   <style>
     :root { color-scheme: light dark; }
-    .bg    { fill: #f7f4ec; }
-    .ink   { fill: #2b2622; }
-    .muted { fill: #6f675c; }
-    .line  { stroke: #e3ddce; }
-    .grid  { stroke: #e3ddce; }
-    .axis  { stroke: #c8c0ae; }
-    .curve { stroke: #a64a28; }
-    .proj  { stroke: #a64a28; }
-    .dotAI { fill: #a64a28; stroke: #f7f4ec; }
-    .dotQ  { fill: #2b2622; stroke: #f7f4ec; }
-    .lblYr { fill: #a64a28; }
+    .bg    { fill: #ffffff; }
+    .ink   { fill: #16245a; }
+    .muted { fill: #4d5779; }
+    .line  { stroke: #d9deea; }
+    .grid  { stroke: #d9deea; }
+    .axis  { stroke: #b3bbd0; }
+    .curve { stroke: #c25a10; }
+    .proj  { stroke: #c25a10; }
+    .dotAI { fill: #c25a10; stroke: #ffffff; }
+    .dotQ  { fill: #16245a; stroke: #ffffff; }
+    .lblYr { fill: #c25a10; }
     @media (prefers-color-scheme: dark) {
-      .bg    { fill: #1c1a17; }
-      .ink   { fill: #ece4d6; }
-      .muted { fill: #9c9384; }
-      .line  { stroke: #33302a; }
-      .grid  { stroke: #33302a; }
-      .axis  { stroke: #4a463e; }
-      .curve { stroke: #e2885f; }
-      .proj  { stroke: #e2885f; }
-      .dotAI { fill: #e2885f; stroke: #1c1a17; }
-      .dotQ  { fill: #ece4d6; stroke: #1c1a17; }
-      .lblYr { fill: #e2885f; }
+      .bg    { fill: #0f1733; }
+      .ink   { fill: #eef1fb; }
+      .muted { fill: #aeb8d8; }
+      .line  { stroke: #2a3560; }
+      .grid  { stroke: #2a3560; }
+      .axis  { stroke: #46527f; }
+      .curve { stroke: #f59a4c; }
+      .proj  { stroke: #f59a4c; }
+      .dotAI { fill: #f59a4c; stroke: #0f1733; }
+      .dotQ  { fill: #eef1fb; stroke: #0f1733; }
+      .lblYr { fill: #f59a4c; }
     }
   </style>
 
   <rect class="bg" x="0" y="0" width="880" height="500" rx="10"/>
 
   <!-- Heading -->
-  <text class="ink" x="40" y="46" font-size="22" font-weight="700" font-family="Fraunces, Georgia, serif">The flywheel is spinning up</text>
+  <text class="ink" x="40" y="46" font-size="22" font-weight="700" font-family="Figtree, Arial, sans-serif">The flywheel is spinning up</text>
   <text class="muted" x="40" y="68" font-size="13.5">Pace of AI &amp; quantum breakthroughs — and the road to fault tolerance</text>
 
   <!-- Y axis label -->

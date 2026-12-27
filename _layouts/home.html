@@ -30,12 +30,13 @@ wide: true
       <div class="cards">
         {%- for p in projects.featured %}
         <article class="card" id="work-{{ p.name | slugify }}"{% if p.screen %} data-screen="{{ p.screen }}" data-icon="{{ p.icon }}"{% endif %}>
+          {% if p.image %}<img class="card-shot" src="{{ '/assets/img/projects/' | append: p.image | relative_url }}" alt="{{ p.alt }}" width="1440" height="900" loading="lazy">{% endif %}
           <h4>{{ p.name }}</h4>
           <p>{{ p.short }}</p>
           <strong>{{ p.why }}</strong>
           <div class="card-links">
             {%- if p.demo %}<a href="{{ p.demo }}" target="_blank" rel="noopener" aria-label="Try {{ p.name }}">Try it&nbsp;↗</a>{% endif %}
-            {%- if p.name contains "Ask David" %}<a href="{{ '/ask-david/' | relative_url }}">How it works</a>{% endif %}
+            {%- if p.how %}<a href="{{ p.how | relative_url }}">How it works</a>{% endif %}
             <a href="{{ p.repo }}" target="_blank" rel="noopener" aria-label="Code for {{ p.name }}">Code&nbsp;↗</a>
           </div>
         </article>

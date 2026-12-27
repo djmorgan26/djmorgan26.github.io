@@ -132,6 +132,7 @@ a:hover { color: var(--accent-2); }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px; }
 .card { background: var(--card); border-radius: 12px; padding: 24px; display: flex; flex-direction: column; scroll-margin: 25vh 0; }
 .card:target { box-shadow: 0 0 0 4px var(--warm); }
+.card-shot { display: block; width: calc(100% + 48px); height: auto; margin: -24px -24px 20px; border-radius: 12px 12px 0 0; border-bottom: 1px solid var(--line); }
 .card h4 { margin: 0 0 6px; font-size: 22px; line-height: 1.18; }
 .card p { margin: 0 0 14px; color: var(--muted); }
 .card strong { margin-top: auto; line-height: 1.4; }
@@ -400,6 +401,14 @@ a:hover { color: var(--accent-2); }
   border: 1px solid var(--line);
   border-radius: 5px;
   padding: 1px 5px;
+}
+.project-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 18px 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 .project-links {
   margin: 0;

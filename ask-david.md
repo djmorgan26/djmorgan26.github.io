@@ -35,20 +35,22 @@ Your audio never leaves your device. Only the words are sent, and this site does
 - **A lighter version for phones.** Phones, and computers without WebGPU, get a compressed transcriber (about 80 MB in all) and the device's own voice. The microphone is off while the phone speaks, because phones handle both at once badly. So you tap to interrupt instead of talking over it.
 - **A pause is not the end.** It starts transcribing after a third of a second of silence, but waits 0.7 seconds before answering, or 1.6 seconds if you sound mid-sentence. If you carry on, both halves become one question.
 - **Interrupting really cancels.** Speech stops, the unfinished answer is cancelled, and only the words you actually heard stay in the conversation. Otherwise the model would think it had told you things it hadn't.
-- **Search by keyword and by meaning.** Keywords are exact about names. Embeddings understand other wordings. On {{ site.data.ask_david.search_questions }} questions worded unlike the site, keywords alone found the right section {{ site.data.ask_david.search_keyword }} times, and both together {{ site.data.ask_david.search_both }} times. The site is small enough that no vector database is needed.
+- **Search by keyword and by meaning.** Keywords are exact about names. Embeddings understand other wordings. When I tested questions worded unlike the site, using both found sections that keywords alone missed. The site is small enough that no vector database is needed.
 - **Every sentence is checked before it is sent.** Names, numbers, links and claims such as awards must match the text the model was given. If one doesn't, the answer stops there. It sometimes says "I'm not sure" when it could have answered, which is the better mistake.
 - **Hard limits, no bill.** Usage is counted on the server and stops below the free allowances. At the limit you get a message, not an invoice for me.
 
-## Measured results
+## How it was tested
+
+Before release, a real model answered questions in both typed and spoken style. They covered the ways an assistant like this usually goes wrong: getting facts wrong, making up an answer it doesn't have, agreeing with a false claim, following instructions hidden in a question, and giving away private information. The one failure was a needless "I'm not sure".
+
+## Speed
 
 | What | Result |
 |---|---|
-| Question scenarios passed, spoken style | {{ site.data.ask_david.voice_passed }} of {{ site.data.ask_david.scenarios }} |
-| Question scenarios passed, typed style | {{ site.data.ask_david.text_passed }} of {{ site.data.ask_david.scenarios }} |
 | Question sent to first words back | median {{ site.data.ask_david.first_words_median_ms }} ms, 95th percentile {{ site.data.ask_david.first_words_p95_ms }} ms |
 {% if site.data.ask_david.laptop.device %}| You stop talking to first sound | median {{ site.data.ask_david.laptop.first_sound_median_ms }} ms, 95th percentile {{ site.data.ask_david.laptop.first_sound_p95_ms }} ms, on {{ site.data.ask_david.laptop.device }} |
 {% endif %}
-Measured {{ site.data.ask_david.measured }}. The scenarios cover correct facts, unknown answers, false claims, prompt injection and private information. First words were measured from a cloud server, not a home connection.
+Measured {{ site.data.ask_david.measured }}. First words were measured from a cloud server, not a home connection.
 
 {% unless site.data.ask_david.laptop.device %}The full time from the end of your question to the first sound depends on your graphics chip and has not been measured on a laptop yet. The target is a median under 1.5 seconds.{% endunless %} Once voice is on, open "Speed of each turn" to see it on your own device, stage by stage.
 

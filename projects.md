@@ -5,6 +5,8 @@ permalink: /projects/
 description: "Selected side projects: AI agents, prediction markets, quantum computing, 3D printing. Live demos, no login required."
 featured:
   - name: Financial Analysis Agent System
+    image: financial-analysis-agent-system.webp
+    alt: "Finance dashboard showing net worth, linked accounts and an AI-suggested next step, with sample data"
     short: Puts brokerage, crypto and market data in one dashboard, with an AI agent that knows your preferences.
     why: Every user’s data is kept separate.
     screen: Finance|Agent
@@ -17,6 +19,8 @@ featured:
     demo: https://financial-analysis-agent-one.vercel.app
     repo: https://github.com/djmorgan26/FinancialAnalysisAgentSystem
   - name: Kalshi Investment Assistant
+    image: kalshi-investment-assistant.webp
+    alt: "Trading dashboard with a portfolio chart, win rate and open positions, with simulated data"
     short: Scans prediction markets every few minutes, looks for prices that seem wrong, and tests its ideas with paper trades.
     why: Combines eight data sources.
     screen: Kalshi|Assistant
@@ -29,6 +33,8 @@ featured:
     demo: https://kalshi-assistant.vercel.app
     repo: https://github.com/djmorgan26/Invest
   - name: Hybrid Quantum-Classical Starter Kit
+    image: hybrid-quantum-classical-starter-kit.webp
+    alt: "Bar chart of one demo run: random guess 7, simple classical 12, strong classical 13, quantum 13"
     short: Working quantum examples, each next to a strong classical version of the same problem.
     why: Honest about where quantum doesn’t win yet.
     stack: Qiskit · D-Wave Ocean · quimb
@@ -40,6 +46,8 @@ featured:
       teaches the wrong mental model.
     repo: https://github.com/djmorgan26/TheHybridHorizon
   - name: PrintGen
+    image: printgen.webp
+    alt: "Marketplace grid of 3D models, including a rabbit, a teapot and a rubber duck, with sample listings"
     short: Describe an object or upload a picture, get a 3D model, and send it to a real printer.
     why: Goes from software all the way to a physical thing.
     screen: PrintGen
@@ -52,6 +60,8 @@ featured:
     demo: https://printgen.vercel.app/marketplace
     repo: https://github.com/djmorgan26/printgen
   - name: URFMP
+    image: urfmp.webp
+    alt: "Robot fleet dashboard with status, temperature and power readings, from a simulated fleet"
     short: One dashboard for industrial robots from different makers.
     why: The live demo runs a simulated fleet.
     screen: URFMP
@@ -64,6 +74,8 @@ featured:
     demo: https://urfmp.vercel.app
     repo: https://github.com/djmorgan26/urfmp
   - name: This site, including Ask David
+    image: ask-david.webp
+    alt: "The Ask David chat window open on this site"
     short: Type or talk to Ask David, and it answers from my resume and writing.
     why: Each sentence is checked against the source before it is sent.
     stack: WebGPU speech models · Cloudflare Workers AI · Jekyll
@@ -72,6 +84,7 @@ featured:
       or talk to it: speech recognition and speech run in your browser, and a
       Cloudflare Worker answers from my resume and writing, checks each sentence
       against them, and stops at the free limits.
+    how: /ask-david/
     repo: https://github.com/djmorgan26/djmorgan26.github.io
 more:
   - name: fantasy-football-assistant
@@ -99,8 +112,10 @@ more:
       <span class="project-stack">{{ p.stack }}</span>
       <h2 class="project-title">{% if p.demo %}<a href="{{ p.demo }}" target="_blank" rel="noopener">{{ p.name }}</a>{% else %}<a href="{{ p.repo }}" target="_blank" rel="noopener">{{ p.name }}</a>{% endif %}</h2>
       <p class="project-desc">{{ p.desc }}</p>
+      {% if p.image %}<img class="project-shot" src="{{ '/assets/img/projects/' | append: p.image | relative_url }}" alt="{{ p.alt }}" width="1440" height="900" loading="lazy">{% endif %}
       <p class="project-links">
         {%- if p.demo %}<a href="{{ p.demo }}" target="_blank" rel="noopener">Live demo&nbsp;&#8599;</a>{% endif %}
+        {%- if p.how %}<a href="{{ p.how | relative_url }}">How it works</a>{% endif %}
         <a href="{{ p.repo }}" target="_blank" rel="noopener">Code&nbsp;&#8599;</a>
       </p>
     </section>

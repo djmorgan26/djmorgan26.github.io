@@ -39,6 +39,7 @@ cloudflare_analytics_token: "488a7dce24be409a825d2eab4bd0f1f7"
 plugins:
   - jekyll-feed
   - jekyll-seo-tag
+  - jekyll-sitemap
 
 # Build settings
 markdown: kramdown
